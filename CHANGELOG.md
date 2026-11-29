@@ -8,6 +8,18 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.4.0] - 2026-11-29
+
+### Ajouté
+- Nouvelle icône de l'application (fenêtre et exécutable Windows, générée par `build.rs`).
+- Réglage « Rechercher les mises à jour » dans la fenêtre Paramètres.
+
+### Modifié
+- Kit Rusty Suite mis à jour en v0.4.0.
+
+### Corrigé
+- Après une mise à jour, la nouvelle version se relance correctement (rusty_kit v0.4.0).
+
 ## [0.3.1] - 2026-11-29
 
 ### Corrigé
