@@ -98,7 +98,7 @@ fn run_powershell_sign(file_path: &Path, pfx_path: &Path) -> Result<()> {
         file = file_str
     );
 
-    let output = std::process::Command::new("powershell")
+    let output = crate::proc::command("powershell")
         .args(["-NonInteractive", "-NoProfile", "-Command", &ps])
         .output()
         .map_err(|e| AppError::Signing(format!("PowerShell unavailable: {}", e)))?;
@@ -156,7 +156,7 @@ pub fn verify_script(file_path: &Path) -> Result<(bool, String, String, String)>
         file = file_str
     );
 
-    let output = std::process::Command::new("powershell")
+    let output = crate::proc::command("powershell")
         .args(["-NonInteractive", "-NoProfile", "-Command", &ps])
         .output()
         .map_err(|e| AppError::Signing(format!("PowerShell unavailable: {}", e)))?;

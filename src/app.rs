@@ -69,7 +69,6 @@ pub enum Tab {
     Sign,
     Verify,
     Audit,
-    Settings,
 }
 
 pub struct AppState {
@@ -284,7 +283,6 @@ fn section_icon(tab: Tab) -> &'static str {
         Tab::Sign => ui::icons::CHECK,
         Tab::Verify => ui::icons::SEARCH,
         Tab::Audit => ui::icons::LOG,
-        Tab::Settings => ui::icons::GEAR,
     }
 }
 
@@ -296,7 +294,6 @@ fn section_key(tab: Tab) -> &'static str {
         Tab::Sign => "tab.sign",
         Tab::Verify => "tab.verify",
         Tab::Audit => "tab.audit",
-        Tab::Settings => "tab.settings",
     }
 }
 
@@ -309,6 +306,8 @@ pub struct RustySealApp {
     zones: ui::Zones,
     show_language: bool,
     show_about: bool,
+    /// Fenêtre Paramètres (fenêtre commune de la charte, au-dessus de l'écran courant).
+    show_settings: bool,
     show_update: bool,
     online: Option<bool>,
     net_rx: Option<Receiver<bool>>,
@@ -334,6 +333,7 @@ impl RustySealApp {
             zones: ui::Zones::default(),
             show_language: false,
             show_about: false,
+            show_settings: false,
             show_update: false,
             online: None,
             net_rx: Some(rusty_core::net::check_in_background(user_agent())),
@@ -415,7 +415,7 @@ impl RustySealApp {
             match result {
                 Ok(()) => {
                     if let Ok(exe) = std::env::current_exe() {
-                        let _ = std::process::Command::new(exe).spawn();
+                        let _ = crate::proc::command(exe).spawn();
                     }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -584,13 +584,12 @@ impl eframe::App for RustySealApp {
                     Tab::Sign => crate::ui::sign_panel::show(ui, &mut self.state),
                     Tab::Verify => crate::ui::verify_panel::show(ui, &mut self.state),
                     Tab::Audit => crate::ui::audit_panel::show(ui, &mut self.state),
-                    Tab::Settings => crate::ui::settings_panel::show(ui, &mut self.state),
                 }
             });
         }
         match action {
             ChromeAction::Settings => {
-                self.current_tab = Tab::Settings;
+                self.show_settings = true;
                 self.state.quick_sign_mode = false;
             }
             ChromeAction::Language => self.show_language = true,
@@ -606,6 +605,9 @@ impl eframe::App for RustySealApp {
         if let Some(stem) = ui::language_window(ctx, &mut self.show_language, &tr, &core.stem, &langs, &folder) {
             self.set_language(ctx, stem);
         }
+        let settings_title = self.state.lang.get("settings.title").to_string();
+        ui::dialog(ctx, "settings", ui::icons::GEAR, &settings_title, &mut self.show_settings,
+            |ui| crate::ui::settings_panel::show(ui, &mut self.state), |_| {});
         ui::about_window(ctx, &mut self.show_about, &tr, &info, LICENSE, REPOSITORY, "rusty-suite");
         if let Some(v) = update_version {
             let installing = self.install_rx.is_some();

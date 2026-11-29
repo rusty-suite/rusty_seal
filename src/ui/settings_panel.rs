@@ -6,10 +6,6 @@ use crate::ui::theme;
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     let lang = state.lang.clone();
 
-    ui.heading(RichText::new(lang.get("settings.title")).size(18.0).strong());
-    ui.separator();
-    ui.add_space(8.0);
-
     // ── Sign output ─────────────────────────────────────────────────────────
     ui.group(|ui| {
         ui.label(RichText::new(lang.get("settings.sign_output")).strong());
@@ -107,7 +103,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
 #[cfg(target_os = "windows")]
 fn is_context_menu_registered() -> bool {
-    std::process::Command::new("reg")
+    crate::proc::command("reg")
         .args(["query", r"HKCU\Software\Classes\*\shell\RustySeal"])
         .output()
         .map(|o| o.status.success())
@@ -119,15 +115,15 @@ fn is_context_menu_registered() -> bool {
 fn register_context_menu(exe: &std::path::Path, label: &str) {
     let exe_str = exe.to_string_lossy();
     let cmd = format!("\"{}\" --sign \"%1\"", exe_str);
-    std::process::Command::new("reg")
+    crate::proc::command("reg")
         .args(["add", r"HKCU\Software\Classes\*\shell\RustySeal",
                "/ve", "/d", label, "/f"])
         .output().ok();
-    std::process::Command::new("reg")
+    crate::proc::command("reg")
         .args(["add", r"HKCU\Software\Classes\*\shell\RustySeal",
                "/v", "Icon", "/d", exe_str.as_ref(), "/f"])
         .output().ok();
-    std::process::Command::new("reg")
+    crate::proc::command("reg")
         .args(["add", r"HKCU\Software\Classes\*\shell\RustySeal\command",
                "/ve", "/d", &cmd, "/f"])
         .output().ok();
@@ -135,7 +131,7 @@ fn register_context_menu(exe: &std::path::Path, label: &str) {
 
 #[cfg(target_os = "windows")]
 fn unregister_context_menu() {
-    std::process::Command::new("reg")
+    crate::proc::command("reg")
         .args(["delete", r"HKCU\Software\Classes\*\shell\RustySeal", "/f"])
         .output().ok();
 }
