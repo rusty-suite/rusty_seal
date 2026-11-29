@@ -23,6 +23,7 @@ quick_sign_title = "Firma rapida"
 open_app         = "Apri l'applicazione"
 open_folder      = "Apri cartella"
 task_running     = "Un'operazione è in corso - attendere prima di chiudere"
+data_unreadable   = "Alcuni dati non sono stati letti e sono stati conservati. È stata salvata una copia: {files}"
 cancel = "Annulla"
 save = "Salva"
 
