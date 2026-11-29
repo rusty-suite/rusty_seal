@@ -25,6 +25,7 @@ quick_sign_title = "Quick Sign"
 open_app         = "Open application"
 open_folder      = "Open folder"
 task_running     = "A task is running - please wait before closing"
+data_unreadable   = "Some data could not be read and was kept untouched. A copy was saved: {files}"
 cancel = "Cancel"
 save = "Save"
 

@@ -15,6 +15,7 @@ mod cert;
 mod error;
 mod i18n;
 mod proc;
+mod safe_io;
 mod profile;
 mod signing;
 mod ui;
@@ -79,7 +80,7 @@ fn main() -> eframe::Result<()> {
 
     let lang = i18n::Lang::load(&workdir, &settings.common.language);
     let registry_path = workdir.join("vaults.json");
-    let mut registry = app::load_vault_registry(&registry_path);
+    let (mut registry, registry_backups) = app::load_vault_registry_checked(&registry_path);
     // Premier lancement : entrée provisoire, l'utilisateur doit nommer le coffre.
     if registry.is_empty() {
         registry.push(VaultRecord { name: String::new(), path: workdir.join("default.rsvc") });
@@ -91,6 +92,14 @@ fn main() -> eframe::Result<()> {
 
     let sign_files = parse_sign_args(&cli_args);
     let mut state = AppState::new(lang, vault, audit, registry, registry_path, active_idx, workdir);
+    // Registre des coffres illisible : copie `.bak-<date>` conservée, l'utilisateur est prévenu.
+    if !registry_backups.is_empty() {
+        let names: Vec<String> = registry_backups.iter()
+            .filter_map(|b| b.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        let msg = state.lang.get("common.data_unreadable").replace("{files}", &names.join(", "));
+        state.status_msg = Some((msg, ui::theme::YELLOW));
+    }
     let initial_tab = if sign_files.is_empty() {
         app::Tab::Vault
     } else {
