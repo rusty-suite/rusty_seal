@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 // =============================================================================
 // Rusty Seal - point d'entrée
 //
@@ -12,6 +14,7 @@ mod audit;
 mod cert;
 mod error;
 mod i18n;
+mod proc;
 mod profile;
 mod signing;
 mod ui;

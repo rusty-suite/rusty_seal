@@ -8,6 +8,15 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.1] - 2026-11-29
+
+### Corrigé
+- Aucune fenêtre de terminal au lancement ni pour les commandes lancées en arrière-plan
+  (PowerShell, reg, icacls, explorer).
+- Le bouton engrenage ouvre les paramètres dans une fenêtre séparée au lieu de remplacer
+  la fenêtre principale, comme le veut la charte.
+- Kit rusty_kit v0.3.4 : le champ chemin ne bloque plus la sélection des autres champs.
+
 ## [0.3.0] - 2026-11-28
 
 ### Ajouté
