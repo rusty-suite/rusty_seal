@@ -29,7 +29,7 @@ use vault::types::VaultRecord;
 use vault::Vault;
 
 /// Icône de la fenêtre, intégrée au binaire.
-const ICON_PNG: &[u8] = include_bytes!("../assets/img/rusty-seal.png");
+const ICON_PNG: &[u8] = include_bytes!("../assets/img/logo-app-256.png");
 
 /// Fichiers passés après `--sign` (clic droit « Signer avec Rusty Seal »).
 pub fn parse_sign_args(args: &[String]) -> Vec<PathBuf> {

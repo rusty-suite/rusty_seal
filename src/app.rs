@@ -605,9 +605,21 @@ impl eframe::App for RustySealApp {
         if let Some(stem) = ui::language_window(ctx, &mut self.show_language, &tr, &core.stem, &langs, &folder) {
             self.set_language(ctx, stem);
         }
+        let mut save_requested = false;
         let settings_title = self.state.lang.get("settings.title").to_string();
         ui::dialog(ctx, "settings", ui::icons::GEAR, &settings_title, &mut self.show_settings,
-            |ui| crate::ui::settings_panel::show(ui, &mut self.state), |_| {});
+            |ui| {
+                // Réglage commun du kit : vérification des mises à jour au démarrage.
+                let (label, help, on, off) = (core.t("kit.check_updates"), core.t("kit.check_updates_help"), core.t("kit.update_on"), core.t("kit.update_off"));
+                if rusty_ui::update_toggle_row(ui, &mut self.settings.common.check_updates, &label, &help, &on, &off) {
+                    save_requested = true;
+                }
+                ui.add_space(8.0);
+                crate::ui::settings_panel::show(ui, &mut self.state)
+            }, |_| {});
+        if save_requested {
+            self.save_settings();
+        }
         ui::about_window(ctx, &mut self.show_about, &tr, &info, LICENSE, REPOSITORY, "rusty-suite");
         if let Some(v) = update_version {
             let installing = self.install_rx.is_some();
