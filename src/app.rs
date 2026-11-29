@@ -237,15 +237,87 @@ impl AppState {
 
 pub fn save_vault_registry(path: &std::path::Path, registry: &[VaultRecord]) {
     if let Ok(json) = serde_json::to_string_pretty(registry) {
-        std::fs::write(path, json).ok();
+        // Écriture atomique : une coupure ne laisse pas un registre tronqué.
+        crate::safe_io::write_atomic(path, json.as_bytes()).ok();
     }
 }
 
 pub fn load_vault_registry(path: &std::path::Path) -> Vec<VaultRecord> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    load_vault_registry_checked(path).0
+}
+
+/// Lit le registre des coffres enregistrés. Les entrées lisibles sont gardées une à une ;
+/// si le fichier (ou une entrée) est illisible, une copie `.bak-<date>` est conservée avant
+/// que le registre ne soit réécrit, et son chemin est renvoyé pour avertir l'utilisateur.
+pub fn load_vault_registry_checked(path: &std::path::Path) -> (Vec<VaultRecord>, Vec<PathBuf>) {
+    let Ok(text) = std::fs::read_to_string(path) else { return (Vec::new(), Vec::new()) };
+    let mut backups = Vec::new();
+    let items = match serde_json::from_str::<Vec<serde_json::Value>>(&text) {
+        Ok(v) => v,
+        Err(e) => {
+            log::error!("vaults.json illisible : {e}");
+            backups.extend(crate::safe_io::backup_unreadable(path));
+            return (Vec::new(), backups);
+        }
+    };
+    let mut records = Vec::new();
+    let mut skipped = false;
+    for item in items {
+        match serde_json::from_value::<VaultRecord>(item) {
+            Ok(r) => records.push(r),
+            Err(e) => {
+                log::error!("entrée de vaults.json ignorée : {e}");
+                skipped = true;
+            }
+        }
+    }
+    if skipped {
+        backups.extend(crate::safe_io::backup_unreadable(path));
+    }
+    (records, backups)
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    fn registre_d_une_version_precedente_se_relit_a_l_identique() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("vaults.json");
+        // Format écrit depuis la v0.2.0 : liste de { name, path }.
+        std::fs::write(&p, r#"[{"name":"Perso","path":"C:/x/perso.rsvc"},{"name":"Pro","path":"/data/pro.rsvc"}]"#).unwrap();
+        let (r, b) = load_vault_registry_checked(&p);
+        assert!(b.is_empty());
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].name, "Perso");
+        assert_eq!(r[1].path, PathBuf::from("/data/pro.rsvc"));
+        save_vault_registry(&p, &r);
+        let (again, _) = load_vault_registry_checked(&p);
+        assert_eq!(again.len(), 2);
+        assert_eq!(again[0].path, PathBuf::from("C:/x/perso.rsvc"));
+    }
+
+    #[test]
+    fn registre_illisible_est_copie_avant_toute_reecriture() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("vaults.json");
+        std::fs::write(&p, "[{ pas du json").unwrap();
+        let (r, b) = load_vault_registry_checked(&p);
+        assert!(r.is_empty());
+        assert_eq!(b.len(), 1);
+        assert_eq!(std::fs::read_to_string(&b[0]).unwrap(), "[{ pas du json");
+    }
+
+    #[test]
+    fn une_entree_invalide_n_enleve_pas_les_autres() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("vaults.json");
+        std::fs::write(&p, r#"[{"name":"A","path":"a.rsvc"},{"name":"B"}]"#).unwrap();
+        let (r, b) = load_vault_registry_checked(&p);
+        assert_eq!(r.len(), 1);
+        assert_eq!(b.len(), 1);
+    }
 }
 
 // ── Application (charte Rusty Suite) ────────────────────────────────────────

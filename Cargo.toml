@@ -86,3 +86,6 @@ opt-level = 1
 winresource = "0.1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 ico = "0.3"
+
+[dev-dependencies]
+tempfile = "3"

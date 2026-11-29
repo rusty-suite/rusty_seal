@@ -124,7 +124,8 @@ impl Vault {
         out.extend_from_slice(salt);
         out.extend_from_slice(nonce);
         out.extend_from_slice(ct);
-        std::fs::write(&self.path, &out)?;
+        // Atomique : une coupure en cours d'écriture ne doit pas tronquer le coffre.
+        crate::safe_io::write_atomic(&self.path, &out)?;
         Ok(())
     }
 
@@ -279,7 +280,11 @@ impl Vault {
         if let Some(parent) = dest_vault_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(dest_vault_path, &vault_bytes)?;
+        // Un coffre déjà présent à cet emplacement est conservé en copie avant remplacement.
+        if dest_vault_path.is_file() {
+            crate::safe_io::backup_unreadable(dest_vault_path);
+        }
+        crate::safe_io::write_atomic(dest_vault_path, &vault_bytes)?;
         set_vault_permissions(dest_vault_path);
         Ok(())
     }
@@ -365,5 +370,82 @@ fn munlock_bytes(ptr: *const u8, len: usize) {
     unsafe {
         extern "system" { fn VirtualUnlock(lpAddress: *const core::ffi::c_void, dwSize: usize) -> i32; }
         VirtualUnlock(ptr as _, len);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Écrit un coffre tel que les versions précédentes le produisaient : charge utile JSON
+    /// sans les champs ajoutés plus tard (`cert_aliases`, `subject_email`).
+    fn ancien_coffre(path: &Path, password: &str) {
+        let json = r#"{"version":1,"certificates":{"Ancien":{"alias":"Ancien","algorithm":"Ed25519",
+            "certificate_pem":"PEM-FIXTURE","private_key_pkcs8_der_b64":"S0VZ","fingerprint":"AA:BB",
+            "created_at":"2024-01-02T03:04:05Z","expires_at":null,"subject_cn":"Test","history":[]}},
+            "profiles":{"p1":{"id":"p1","name":"Profil","cert_alias":"Ancien",
+            "default_metadata":{"version":"1","author":"a","description":"d","build_date":"","source_url":"","custom":{}}}}}"#;
+        let salt = random_salt();
+        let key = derive_key(password.as_bytes(), &salt, None).unwrap();
+        let compressed = gz_compress(json.as_bytes()).unwrap();
+        let (ct, nonce) = encrypt_aes_gcm(&compressed, &key).unwrap();
+        Vault::new(path.to_path_buf()).write_file(&salt, &nonce, &ct).unwrap();
+    }
+
+    #[test]
+    fn un_coffre_des_versions_precedentes_s_ouvre_sans_perte() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("old.rsvc");
+        ancien_coffre(&path, "mot-de-passe-test");
+        let before = std::fs::read(&path).unwrap();
+        let mut v = Vault::new(path.clone());
+        v.unlock("mot-de-passe-test", None).unwrap();
+        // Ouvrir ne réécrit rien.
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let data = v.data.as_ref().unwrap();
+        let c = &data.certificates["Ancien"];
+        assert_eq!(c.certificate_pem, "PEM-FIXTURE");
+        assert_eq!(c.private_key_pkcs8_der_b64, "S0VZ");
+        assert_eq!(c.subject_email, "");
+        assert_eq!(data.profiles["p1"].cert_alias, "Ancien");
+        assert!(data.profiles["p1"].cert_aliases.is_empty());
+        // Mauvais mot de passe : refus, fichier intact.
+        let mut w = Vault::new(path.clone());
+        assert!(w.unlock("faux", None).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn changer_le_mot_de_passe_conserve_les_certificats() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("c.rsvc");
+        ancien_coffre(&path, "ancien-mdp");
+        let mut v = Vault::new(path.clone());
+        v.unlock("ancien-mdp", None).unwrap();
+        v.change_password("ancien-mdp", "nouveau-mdp", None).unwrap();
+        let mut w = Vault::new(path.clone());
+        w.unlock("nouveau-mdp", None).unwrap();
+        assert_eq!(w.data.as_ref().unwrap().certificates["Ancien"].fingerprint, "AA:BB");
+        assert!(!d.path().join("c.rsvc.tmp").exists());
+    }
+
+    #[test]
+    fn importer_sur_un_coffre_existant_en_garde_une_copie() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src.rsvc");
+        ancien_coffre(&src, "mdp-src");
+        let mut v = Vault::new(src.clone());
+        v.unlock("mdp-src", None).unwrap();
+        let export = d.path().join("export.rsvx");
+        v.export_encrypted(&export, "mdp-export").unwrap();
+        let dest = d.path().join("dest.rsvc");
+        std::fs::write(&dest, b"coffre existant").unwrap();
+        Vault::import_encrypted(&export, &dest, "mdp-export").unwrap();
+        let baks: Vec<_> = std::fs::read_dir(d.path()).unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with("dest.rsvc.bak-"))
+            .collect();
+        assert_eq!(baks.len(), 1);
+        assert_eq!(std::fs::read(baks[0].path()).unwrap(), b"coffre existant");
     }
 }

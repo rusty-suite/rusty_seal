@@ -23,6 +23,7 @@ quick_sign_title = "Schnellsignatur"
 open_app         = "Anwendung öffnen"
 open_folder      = "Ordner öffnen"
 task_running     = "Eine Aufgabe läuft - bitte warten, bevor Sie schließen"
+data_unreadable   = "Einige Daten konnten nicht gelesen werden und blieben unverändert. Eine Kopie wurde gespeichert: {files}"
 cancel = "Abbrechen"
 save = "Speichern"
 
