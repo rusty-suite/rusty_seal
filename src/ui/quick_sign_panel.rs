@@ -568,7 +568,7 @@ fn show_done(ui: &mut Ui, state: &mut AppState, signed: usize, skipped: usize) {
                     let program = "open";
                     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
                     let program = "xdg-open";
-                    std::process::Command::new(program).arg(&dir).spawn().ok();
+                    crate::proc::command(program).arg(&dir).spawn().ok();
                 }
             }
         }

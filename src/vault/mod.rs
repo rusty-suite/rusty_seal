@@ -325,7 +325,7 @@ fn set_vault_permissions(path: &Path) {
     } else {
         format!("{}\\{}", domain, user)
     };
-    std::process::Command::new("icacls")
+    crate::proc::command("icacls")
         .args([
             path.to_string_lossy().as_ref(),
             "/inheritance:r",
