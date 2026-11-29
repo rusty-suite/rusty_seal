@@ -251,7 +251,7 @@ pub fn load_vault_registry(path: &std::path::Path) -> Vec<VaultRecord> {
 // ── Application (charte Rusty Suite) ────────────────────────────────────────
 
 use rusty_core::settings::CommonSettings;
-use rusty_core::update::{self, Release};
+use rusty_core::update::{self, Release, UpdateStatus};
 use rusty_ui::rusty_logo::{Logo, LogoAnim};
 use rusty_ui::{self as ui, ChromeAction, Tone};
 use std::sync::mpsc::{self, Receiver};
@@ -302,6 +302,8 @@ pub struct RustySealApp {
     current_tab: Tab,
     settings: Settings,
     logo: Logo,
+    /// Logo de 16 px du bandeau de progression : garde son statut final 1 s (charte, 04).
+    task_logo: Logo,
     toasts: ui::Toasts,
     zones: ui::Zones,
     show_language: bool,
@@ -313,7 +315,9 @@ pub struct RustySealApp {
     net_rx: Option<Receiver<bool>>,
     lang_rx: Option<Receiver<Result<usize, String>>>,
     update: Option<Release>,
-    update_rx: Option<Receiver<Result<Option<Release>, String>>>,
+    update_rx: Option<Receiver<UpdateStatus>>,
+    /// Vrai quand la vérification en cours vient du bouton « Vérifier maintenant » (résultat à afficher).
+    manual_check: bool,
     install_rx: Option<Receiver<Result<(), String>>>,
     args_rx: Receiver<Vec<String>>,
     had_bg_task: bool,
@@ -329,6 +333,7 @@ impl RustySealApp {
             current_tab: initial_tab,
             settings,
             logo,
+            task_logo: Logo::new(LogoAnim::Encrypt),
             toasts: ui::Toasts::default(),
             zones: ui::Zones::default(),
             show_language: false,
@@ -340,6 +345,7 @@ impl RustySealApp {
             lang_rx: None,
             update: None,
             update_rx: None,
+            manual_check: false,
             install_rx: None,
             args_rx,
             had_bg_task: false,
@@ -388,12 +394,7 @@ impl RustySealApp {
                 });
                 self.lang_rx = Some(rx);
                 if self.settings.common.check_updates {
-                    let (tx, rx) = mpsc::channel();
-                    std::thread::spawn(move || {
-                        let id = crate::workdir::APP_ID;
-                        let _ = tx.send(update::check(id, id, VERSION, &user_agent()).map_err(|e| e.to_string()));
-                    });
-                    self.update_rx = Some(rx);
+                    self.start_update_check(false);
                 }
             }
         }
@@ -405,9 +406,31 @@ impl RustySealApp {
         }
         if let Some(result) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.update_rx = None;
+            let manual = std::mem::take(&mut self.manual_check);
+            let core = self.state.lang.core().clone();
             match result {
-                Ok(release) => self.update = release,
-                Err(e) => log::warn!("Vérification des mises à jour impossible : {e}"),
+                UpdateStatus::Available(release) => {
+                    self.update = Some(release);
+                    // Vérification manuelle : ouvre directement le flux d'installation existant.
+                    if manual {
+                        self.show_update = true;
+                    }
+                }
+                UpdateStatus::UpToDate => {
+                    if manual {
+                        self.toasts.push(Tone::Success, core.t("kit.update_up_to_date"), "");
+                    }
+                }
+                // Message discret, jamais bloquant (charte 09).
+                UpdateStatus::RateLimited => {
+                    self.toasts.push(Tone::Warning, core.t("kit.update_rate_limited"), "");
+                }
+                UpdateStatus::Failed(e) => {
+                    log::warn!("Vérification des mises à jour impossible : {e}");
+                    if manual {
+                        self.toasts.push(Tone::Error, core.t("kit.update_failed"), e);
+                    }
+                }
             }
         }
         if let Some(result) = self.install_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -440,6 +463,27 @@ impl RustySealApp {
         }
     }
 
+    /// Lance la vérification en tâche de fond : automatique (au plus une fois par 24 h) ou manuelle
+    /// (ignore ce délai). Sans effet si une vérification est déjà en cours.
+    fn start_update_check(&mut self, manual: bool) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        self.manual_check = manual;
+        let (dir, ua) = (self.state.workdir.clone(), user_agent());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let id = crate::workdir::APP_ID;
+            let status = if manual {
+                update::check_now(&dir, id, id, VERSION, &ua)
+            } else {
+                update::check_throttled(&dir, id, id, VERSION, &ua)
+            };
+            let _ = tx.send(status);
+        });
+        self.update_rx = Some(rx);
+    }
+
     fn start_install(&mut self) {
         let Some(release) = self.update.clone() else { return };
         let (dir, ua) = (self.state.workdir.clone(), user_agent());
@@ -466,14 +510,19 @@ impl RustySealApp {
     }
 
     /// Bandeau de progression des tâches de fond (génération de certificat, signature).
-    fn background_progress(&self, ui: &mut egui::Ui) {
+    fn background_progress(&mut self, ui: &mut egui::Ui) {
         use std::sync::atomic::Ordering;
+        let now = ui.input(|i| i.time);
         if let Some(bg) = &self.state.bg_cert_gen {
             ui::progress_bar(ui, "bg_cert", 0.0, &bg.label, "", &[]);
         } else if let Some(bg) = &self.state.bg_sign {
             let current = bg.progress.load(Ordering::Relaxed);
             let frac = if bg.total > 0 { current as f32 / bg.total as f32 } else { 0.0 };
             ui::progress_bar(ui, "bg_sign", frac, self.state.lang.get("sign.signing_progress"), &format!("{current}/{}", bg.total), &[]);
+        } else if self.task_logo.showing(now) {
+            // Tâche terminée : le point vert / rouge reste visible 1 s avant de disparaître.
+            rusty_ui::rusty_logo::ui::logo(ui, &mut self.task_logo, 16.0);
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
 
@@ -516,9 +565,13 @@ impl eframe::App for RustySealApp {
         // Le point du logo suit les tâches de fond (charte, 04).
         if has_bg_task && !self.had_bg_task {
             self.logo.start(now);
+            self.task_logo.start(now);
         } else if !has_bg_task && self.had_bg_task {
-            let ok = self.state.bg_sign_result.as_ref().map(|(_, r)| r.errors.is_empty()).unwrap_or(true);
+            let sign_ok = self.state.bg_sign_result.as_ref().map(|(_, r)| r.errors.is_empty()).unwrap_or(true);
+            let cert_ok = self.state.bg_cert_result.as_ref().map(|(_, r)| r.is_ok()).unwrap_or(true);
+            let ok = sign_ok && cert_ok;
             self.logo.finish(ok, now);
+            self.task_logo.finish(ok, now);
         }
         self.had_bg_task = has_bg_task;
         if has_bg_task {
@@ -606,6 +659,7 @@ impl eframe::App for RustySealApp {
             self.set_language(ctx, stem);
         }
         let mut save_requested = false;
+        let mut check_requested = false;
         let settings_title = self.state.lang.get("settings.title").to_string();
         ui::dialog(ctx, "settings", ui::icons::GEAR, &settings_title, &mut self.show_settings,
             |ui| {
@@ -614,11 +668,19 @@ impl eframe::App for RustySealApp {
                 if rusty_ui::update_toggle_row(ui, &mut self.settings.common.check_updates, &label, &help, &on, &off) {
                     save_requested = true;
                 }
+                // Vérification manuelle : ignore le délai de 24 h.
+                let checking = self.update_rx.is_some();
+                if ui.add_enabled(!checking, egui::Button::new(core.t("kit.update_check_now"))).clicked() {
+                    check_requested = true;
+                }
                 ui.add_space(8.0);
                 crate::ui::settings_panel::show(ui, &mut self.state)
             }, |_| {});
         if save_requested {
             self.save_settings();
+        }
+        if check_requested {
+            self.start_update_check(true);
         }
         ui::about_window(ctx, &mut self.show_about, &tr, &info, LICENSE, REPOSITORY, "rusty-suite");
         if let Some(v) = update_version {
