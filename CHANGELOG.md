@@ -9,6 +9,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 ## [Non publié]
 
 ### Corrigé
+- Kit rusty_kit v0.5.1 : un fichier de réglages illisible est sauvegardé avant d'être remplacé.
+
+### Corrigé
 - Données préservées à la mise à jour : un registre des coffres (`vaults.json`) illisible n'est plus remplacé par une liste vide ; une copie `<nom>.bak-<date>` est conservée et un avertissement s'affiche. Une entrée invalide n'enlève plus les autres.
 - Écriture du coffre et du registre atomique (aucun fichier tronqué en cas de coupure) ; importer un coffre sur un fichier existant en garde d'abord une copie.
 
