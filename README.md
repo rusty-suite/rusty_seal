@@ -1,7 +1,7 @@
 # Rusty Seal
 
 <p align="center">
-  <img src="assets/img/rusty-seal.png" width="120" alt="Rusty Seal logo"/>
+  <img src="assets/img/logo-app-256.png" width="120" alt="Rusty Seal logo"/>
 </p>
 
 > Signature de binaires, gestion de certificats et métadonnées : membre de la **Rusty Suite**.
@@ -142,7 +142,7 @@ Si aucun fichier n'est trouvé localement, le programme tente de télécharger `
 rusty_seal/
 ├── assets/
 │   └── img/
-│       └── rusty-seal.png      # Icône de l'application
+│       └── logo-app-256.png      # Icône de l'application
 ├── lang/
 │   ├── EN_en.default.toml      # Langue par défaut (embarquée)
 │   └── FR_fr.toml
