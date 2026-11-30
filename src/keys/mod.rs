@@ -12,6 +12,10 @@
 //!   horodatage, visible dans les propriétés Windows ;
 //! - autres fichiers : signature détachée `.sig` habituelle de Rusty Seal.
 
+// Sous Linux, seule la présence des profils est gérée (les clés passent par Windows) :
+// états et causes construits par le code Windows ne sont pas tous utilisés.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 pub mod job;
 #[cfg(windows)]
 mod powershell;
