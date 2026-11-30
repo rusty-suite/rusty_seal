@@ -1,6 +1,5 @@
 use egui::{RichText, Ui};
 use crate::app::AppState;
-#[cfg(target_os = "windows")] // couleurs du menu contextuel, propre à Windows
 use crate::ui::theme;
 
 pub fn show(ui: &mut Ui, state: &mut AppState) {
@@ -54,8 +53,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
     ui.add_space(8.0);
 
-    // ── Windows context menu ────────────────────────────────────────────────
-    #[cfg(target_os = "windows")]
+    // ── Clic droit de l'explorateur (Windows, Dolphin, Nautilus) ────────────
     {
         ui.group(|ui| {
             ui.label(RichText::new(lang.get("settings.context_menu")).strong());
@@ -63,7 +61,8 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             ui.label(RichText::new(lang.get("settings.context_menu_note")).weak().small());
             ui.add_space(6.0);
 
-            let registered = is_context_menu_registered();
+            let verb = context_verb(&lang);
+            let registered = verb.is_registered();
             let status_text = if registered {
                 lang.get("settings.context_menu_registered")
             } else {
@@ -79,18 +78,16 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if ui.button(lang.get("settings.context_menu_register")).clicked() {
-                    if let Ok(exe) = std::env::current_exe() {
-                        register_context_menu(&exe, lang.get("settings.context_menu_label"));
-                        state.status_msg = Some((
-                            lang.get("settings.context_menu_registered").to_string(),
-                            theme::GREEN,
-                        ));
-                    }
+                    let done = std::env::current_exe().and_then(|exe| verb.register(&exe));
+                    state.status_msg = Some(match done {
+                        Ok(()) => (lang.get("settings.context_menu_registered").to_string(), theme::GREEN),
+                        Err(e) => (e.to_string(), theme::RED),
+                    });
                 }
                 if registered && ui.button(
                     RichText::new(lang.get("settings.context_menu_unregister")).color(theme::YELLOW)
                 ).clicked() {
-                    unregister_context_menu();
+                    verb.unregister().ok();
                     state.status_msg = Some((
                         lang.get("settings.context_menu_not_registered").to_string(),
                         theme::GRAY,
@@ -101,37 +98,25 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     }
 }
 
-#[cfg(target_os = "windows")]
-fn is_context_menu_registered() -> bool {
-    crate::proc::command("reg")
-        .args(["query", r"HKCU\Software\Classes\*\shell\RustySeal"])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+/// Entrée « Signer avec Rusty Seal » du clic droit, sur tous les fichiers. La clé
+/// « RustySeal » est celle des versions précédentes : une entrée déjà inscrite est reprise.
+pub fn context_verb(lang: &crate::i18n::Lang) -> rusty_core::shell::Verb {
+    rusty_core::shell::Verb {
+        key: "RustySeal".into(),
+        label: lang.get("settings.context_menu_label").to_string(),
+        args: vec!["--sign".into()],
+        extensions: vec![],
+        mime_types: vec![],
+    }
 }
 
-#[cfg(target_os = "windows")]
-/// Adds the Explorer context-menu entry; `label` is in the user language.
-fn register_context_menu(exe: &std::path::Path, label: &str) {
-    let exe_str = exe.to_string_lossy();
-    let cmd = format!("\"{}\" --sign \"%1\"", exe_str);
-    crate::proc::command("reg")
-        .args(["add", r"HKCU\Software\Classes\*\shell\RustySeal",
-               "/ve", "/d", label, "/f"])
-        .output().ok();
-    crate::proc::command("reg")
-        .args(["add", r"HKCU\Software\Classes\*\shell\RustySeal",
-               "/v", "Icon", "/d", exe_str.as_ref(), "/f"])
-        .output().ok();
-    crate::proc::command("reg")
-        .args(["add", r"HKCU\Software\Classes\*\shell\RustySeal\command",
-               "/ve", "/d", &cmd, "/f"])
-        .output().ok();
-}
-
-#[cfg(target_os = "windows")]
-fn unregister_context_menu() {
-    crate::proc::command("reg")
-        .args(["delete", r"HKCU\Software\Classes\*\shell\RustySeal", "/f"])
-        .output().ok();
+/// Au démarrage : entrée déjà inscrite réécrite avec l'emplacement actuel du programme
+/// (application portable) et le libellé de la langue en cours.
+pub fn refresh_context_menu(lang: &crate::i18n::Lang) {
+    let verb = context_verb(lang);
+    if verb.is_registered() {
+        if let Err(e) = std::env::current_exe().and_then(|exe| verb.register(&exe)) {
+            log::warn!("Clic droit non mis à jour : {e}");
+        }
+    }
 }

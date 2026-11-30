@@ -1,5 +1,6 @@
 pub mod audit_panel;
 pub mod cert_panel;
+pub mod key_panel;
 pub mod profile_panel;
 pub mod quick_sign_panel;
 pub mod settings_panel;

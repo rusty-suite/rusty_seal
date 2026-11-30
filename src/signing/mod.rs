@@ -178,10 +178,11 @@ fn do_verify(message: &[u8], sig: &[u8], cert_pem: &str, algorithm: &str) -> Res
         .map_err(|e| AppError::Signing(format!("X.509 parse error: {:?}", e)))?;
 
     let spki = cert.public_key();
-    // ring 0.17: Ed25519 and ECDSA expect the raw key bytes from the BitString,
-    // not the full SubjectPublicKeyInfo (SPKI).  RSA expects the full SPKI.
+    // ring 0.17 attend le contenu de la BitString de la clé publique, pas la structure
+    // SubjectPublicKeyInfo complète : la clé brute pour Ed25519 / ECDSA, la structure
+    // RSAPublicKey (module, exposant) pour RSA. Passer la SPKI entière faisait échouer
+    // toute vérification RSA.
     let key_bytes = spki.subject_public_key.data.as_ref();
-    let spki_bytes = spki.raw;
 
     match algorithm {
         "Ed25519" => {
@@ -199,10 +200,11 @@ fn do_verify(message: &[u8], sig: &[u8], cert_pem: &str, algorithm: &str) -> Res
             pk.verify(message, sig)
                 .map_err(|_| AppError::Signing("ECDSA P-384 verification failed".into()))
         }
-        "RSA 2048" | "RSA 4096" => {
+        // Toute taille RSA (2048, 3072 des jetons matériels, 4096…).
+        a if a.starts_with("RSA ") => {
             let pk = UnparsedPublicKey::new(
                 &signature::RSA_PKCS1_2048_8192_SHA256,
-                spki_bytes,
+                key_bytes,
             );
             pk.verify(message, sig)
                 .map_err(|_| AppError::Signing("RSA verification failed".into()))
@@ -241,22 +243,13 @@ pub fn run_sign_job(
     let mut audit_entries: Vec<crate::audit::AuditEntry> = vec![];
 
     for file_path in files {
-        let target_path = if create_copy {
-            let fname = file_path.file_name().unwrap_or_default().to_string_lossy();
-            let copy_name = format!("{} {}", copy_prefix, fname);
-            let dest_dir = match out_dir {
-                Some(d) => d.clone(),
-                None => file_path.parent().unwrap_or(std::path::Path::new(".")).to_path_buf(),
-            };
-            let dest = dest_dir.join(&copy_name);
-            if let Err(e) = std::fs::copy(file_path, &dest) {
-                errors.push(format!("{}: {}", file_path.display(), e));
+        let target_path = match prepare_target(file_path, out_dir, create_copy, copy_prefix) {
+            Ok(p) => p,
+            Err(e) => {
+                errors.push(e);
                 progress.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
-            dest
-        } else {
-            file_path.clone()
         };
 
         if authenticode::is_authenticode_target(&target_path) {
@@ -292,18 +285,7 @@ pub fn run_sign_job(
             continue;
         }
 
-        let sig_path = if create_copy {
-            sig_path_for(&target_path)
-        } else {
-            match out_dir {
-                None => sig_path_for(file_path),
-                Some(dir) => {
-                    let mut name = file_path.file_name().unwrap_or_default().to_os_string();
-                    name.push(".sig");
-                    dir.join(name)
-                }
-            }
-        };
+        let sig_path = sidecar_path(file_path, &target_path, out_dir, create_copy);
 
         if sig_path.exists() && !overwrite && !create_copy {
             skipped += 1;
@@ -359,6 +341,36 @@ pub fn run_sign_job(
     SignJobResult { ok_count, skipped, errors, pairs, audit_entries }
 }
 
+/// Fichier réellement signé : l'original, ou sa copie « <préfixe> <nom> » (mode copie).
+pub fn prepare_target(file_path: &Path, out_dir: &Option<std::path::PathBuf>, create_copy: bool, copy_prefix: &str) -> std::result::Result<std::path::PathBuf, String> {
+    if !create_copy {
+        return Ok(file_path.to_path_buf());
+    }
+    let fname = file_path.file_name().unwrap_or_default().to_string_lossy();
+    let dest_dir = match out_dir {
+        Some(d) => d.clone(),
+        None => file_path.parent().unwrap_or(Path::new(".")).to_path_buf(),
+    };
+    let dest = dest_dir.join(format!("{} {}", copy_prefix, fname));
+    std::fs::copy(file_path, &dest).map_err(|e| format!("{}: {}", file_path.display(), e))?;
+    Ok(dest)
+}
+
+/// Emplacement du `.sig` : à côté de la copie, ou de l'original (ou dans `out_dir`).
+pub fn sidecar_path(file_path: &Path, target_path: &Path, out_dir: &Option<std::path::PathBuf>, create_copy: bool) -> std::path::PathBuf {
+    if create_copy {
+        return sig_path_for(target_path);
+    }
+    match out_dir {
+        None => sig_path_for(file_path),
+        Some(dir) => {
+            let mut name = file_path.file_name().unwrap_or_default().to_os_string();
+            name.push(".sig");
+            dir.join(name)
+        }
+    }
+}
+
 pub fn sig_path_for(file_path: &Path) -> std::path::PathBuf {
     let name = file_path
         .file_name()
@@ -366,3 +378,33 @@ pub fn sig_path_for(file_path: &Path) -> std::path::PathBuf {
         .to_string_lossy();
     file_path.with_file_name(format!("{}.sig", name))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cert::CertBuilder;
+
+    /// Chaque algorithme du coffre : signature puis vérification du `.sig` (régression :
+    /// les signatures RSA étaient toutes déclarées invalides).
+    #[test]
+    fn every_algorithm_signs_and_verifies() {
+        let dir = std::env::temp_dir().join(format!("rseal_sig_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("programme.bin");
+        std::fs::write(&file, b"contenu a signer").unwrap();
+        for algorithm in [KeyAlgorithm::Ed25519, KeyAlgorithm::EcdsaP256, KeyAlgorithm::EcdsaP384, KeyAlgorithm::Rsa2048] {
+            let cert = CertBuilder { alias: format!("{algorithm}"), algorithm: algorithm.clone(), common_name: "Test".into(), ..Default::default() }.build().unwrap();
+            let sig = sign_file(&file, &cert, SigningMetadata::default()).unwrap();
+            let sig_path = sig_path_for(&file);
+            std::fs::write(&sig_path, sig.to_json_pretty()).unwrap();
+            let v = verify_signature(&file, &sig_path).unwrap();
+            assert!(v.is_valid(), "{algorithm} : {}", v.message());
+            // Fichier modifié après signature : refusé.
+            std::fs::write(&file, b"contenu modifie").unwrap();
+            assert!(!verify_signature(&file, &sig_path).unwrap().is_valid(), "{algorithm}");
+            std::fs::write(&file, b"contenu a signer").unwrap();
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+

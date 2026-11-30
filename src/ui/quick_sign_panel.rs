@@ -64,6 +64,16 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         show_files(ui, state);
         ui.add_space(12.0);
 
+        // Clé de signature (jeton USB, magasin Windows, PFX) : sans coffre.
+        if crate::ui::key_panel::sign_block(ui, state, crate::app::BgSignContext::QuickSign) {
+            return;
+        }
+        if !state.keys.profiles.is_empty() {
+            ui.add_space(8.0);
+            ui.label(RichText::new(lang.get("keys.or_vault")).small().weak());
+            ui.add_space(4.0);
+        }
+
         if state.vault.is_locked() {
             show_unlock_step(ui, state);
         } else {
