@@ -1,0 +1,514 @@
+//! Clés de signature externes (voir `keys`) : liste et fenêtre d'ajout dans l'onglet
+//! Profils, bloc « Signer avec une clé » dans la signature rapide et l'onglet Signer.
+//!
+//! Aucune de ces vues ne demande de déverrouiller le coffre : un profil de clé ne
+//! contient pas de secret. Les appels à Windows (liste du magasin, vérification) durent
+//! environ une seconde : ils tournent dans un fil séparé.
+
+use crate::app::{AppState, BgSignContext};
+use crate::keys::{self, Availability, KeyProfile, KeySource, StoreCert};
+use crate::ui::theme;
+use egui::{RichText, Ui};
+use std::collections::HashMap;
+use std::sync::mpsc::{channel, Receiver};
+
+/// Formulaire d'ajout / modification.
+#[derive(Default)]
+pub struct KeyForm {
+    /// Profil modifié (None = nouveau).
+    editing: Option<String>,
+    name: String,
+    /// true = magasin Windows / jeton ; false = fichier PFX.
+    use_store: bool,
+    thumbprint: String,
+    subject: String,
+    pfx_path: String,
+    timestamp_url: String,
+    /// Mot de passe saisi pour « Tester » un PFX (jamais enregistré).
+    test_password: zeroize::Zeroizing<String>,
+    error: Option<String>,
+}
+
+/// État des clés dans l'application.
+#[derive(Default)]
+pub struct KeyUi {
+    pub profiles: Vec<KeyProfile>,
+    /// Profil choisi pour signer.
+    pub selected: Option<String>,
+    /// Mot de passe du PFX pour la signature en cours (effacé de la mémoire après usage).
+    pub password: zeroize::Zeroizing<String>,
+    /// Dernière vérification de chaque profil.
+    status: HashMap<String, Availability>,
+    checking: Option<(String, Receiver<Availability>)>,
+    form: Option<KeyForm>,
+    store: Vec<StoreCert>,
+    store_error: Option<String>,
+    store_rx: Option<Receiver<Result<Vec<StoreCert>, String>>>,
+}
+
+impl KeyUi {
+    pub fn load(workdir: &std::path::Path) -> Self {
+        let profiles = keys::load(workdir);
+        let selected = profiles.first().map(|p| p.id.clone());
+        Self { profiles, selected, ..Default::default() }
+    }
+
+    fn selected_profile(&self) -> Option<&KeyProfile> {
+        self.selected.as_ref().and_then(|id| self.profiles.iter().find(|p| &p.id == id))
+    }
+
+    /// Lance la vérification d'un profil (résultat lu par `poll`).
+    fn start_check(&mut self, profile: &KeyProfile, password: &str) {
+        self.status.remove(&profile.id);
+        if profile.needs_password() && password.is_empty() {
+            // Rien à demander à Windows : l'état affiché est la présence du fichier.
+            return;
+        }
+        let (tx, rx) = channel();
+        let (p, pw) = (profile.clone(), password.to_string());
+        std::thread::spawn(move || {
+            let _ = tx.send(keys::check(&p, &pw));
+        });
+        self.status.remove(&profile.id);
+        self.checking = Some((profile.id.clone(), rx));
+    }
+
+    fn start_store_list(&mut self) {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(keys::list_store());
+        });
+        self.store_rx = Some(rx);
+    }
+
+    /// Résultats des tâches de fond ; true s'il faut redessiner.
+    pub fn poll(&mut self) -> bool {
+        let mut busy = false;
+        if let Some((id, rx)) = &self.checking {
+            match rx.try_recv() {
+                Ok(a) => {
+                    self.status.insert(id.clone(), a);
+                    self.checking = None;
+                }
+                Err(_) => busy = true,
+            }
+        }
+        if let Some(rx) = &self.store_rx {
+            match rx.try_recv() {
+                Ok(Ok(list)) => {
+                    self.store = list;
+                    self.store_error = None;
+                    self.store_rx = None;
+                }
+                Ok(Err(e)) => {
+                    self.store_error = Some(e);
+                    self.store_rx = None;
+                }
+                Err(_) => busy = true,
+            }
+        }
+        busy
+    }
+}
+
+fn save(state: &mut AppState) {
+    if let Err(e) = keys::save(&state.workdir, &state.keys.profiles) {
+        state.status_msg = Some((e.to_string(), theme::RED));
+    }
+}
+
+/// Texte d'une cause d'indisponibilité, détail technique entre parenthèses.
+pub fn reason_text(lang: &crate::i18n::Lang, reason: keys::Reason, detail: &str) -> String {
+    let base = lang.get(reason.key()).to_string();
+    if detail.trim().is_empty() {
+        base
+    } else {
+        format!("{base} ({})", detail.trim())
+    }
+}
+
+/// Ligne d'état d'un profil (disponible, indisponible, en cours, non vérifié).
+fn status_line(ui: &mut Ui, state: &AppState, profile: &KeyProfile) {
+    let lang = &state.lang;
+    if state.keys.checking.as_ref().is_some_and(|(id, _)| id == &profile.id) {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new(lang.get("keys.checking")).small().weak());
+        });
+        return;
+    }
+    match state.keys.status.get(&profile.id) {
+        Some(Availability::Ready { subject, not_after, .. }) => {
+            let until = not_after.get(..10).unwrap_or(not_after);
+            ui.label(RichText::new(lang.fmt("keys.ready", &[("subject", subject), ("date", until)])).small().color(theme::GREEN));
+        }
+        Some(Availability::Unavailable { reason, detail }) => {
+            ui.label(RichText::new(reason_text(lang, *reason, detail)).small().color(theme::RED));
+        }
+        // PFX sans mot de passe saisi : seule la présence du fichier est vérifiable.
+        None => match &profile.source {
+            KeySource::PfxFile { path } if path.is_file() => {
+                ui.label(RichText::new(lang.get("keys.pfx_found")).small().color(theme::GREEN));
+            }
+            KeySource::PfxFile { .. } => {
+                ui.label(RichText::new(lang.get(keys::Reason::NoFile.key())).small().color(theme::RED));
+            }
+            KeySource::WindowsStore { .. } => {
+                ui.label(RichText::new(lang.get("keys.not_checked")).small().weak());
+            }
+        },
+    }
+}
+
+fn source_text(lang: &crate::i18n::Lang, p: &KeyProfile) -> String {
+    match &p.source {
+        KeySource::WindowsStore { .. } => format!("{} · {}", lang.get("keys.source_store"), p.subject),
+        KeySource::PfxFile { path } => format!("{} · {}", lang.get("keys.source_pfx"), path.display()),
+    }
+}
+
+// ─── Onglet Profils : gestion ─────────────────────────────────────────────────
+
+pub fn manage(ui: &mut Ui, state: &mut AppState) {
+    let lang = state.lang.clone();
+    ui.group(|ui| {
+        ui.label(RichText::new(lang.get("keys.title")).strong());
+        ui.label(RichText::new(lang.get("keys.intro")).small().weak());
+        ui.add_space(6.0);
+        if state.keys.profiles.is_empty() {
+            ui.label(RichText::new(lang.get("keys.none")).small().weak());
+        }
+        let mut action: Option<(usize, &str)> = None;
+        for (i, p) in state.keys.profiles.clone().iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(rusty_ui::icons::rich(rusty_ui::icons::phosphor::KEY, 16.0));
+                ui.label(RichText::new(&p.name).strong());
+                ui.add(egui::Label::new(RichText::new(source_text(&lang, p)).small().weak()).truncate());
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(22.0);
+                status_line(ui, state, p);
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(22.0);
+                if ui.small_button(lang.get("keys.btn_check")).clicked() {
+                    action = Some((i, "check"));
+                }
+                if ui.small_button(lang.get("keys.btn_edit")).clicked() {
+                    action = Some((i, "edit"));
+                }
+                if ui.small_button(RichText::new(lang.get("keys.btn_delete")).color(theme::RED)).clicked() {
+                    action = Some((i, "delete"));
+                }
+            });
+            ui.add_space(4.0);
+        }
+        if ui.button(rusty_ui::icons::with_text(rusty_ui::icons::phosphor::PLUS, lang.get("keys.btn_add"))).clicked() {
+            open_form(state, None);
+        }
+        match action {
+            Some((i, "check")) => {
+                let p = state.keys.profiles[i].clone();
+                // PFX : vérification sans mot de passe = fichier présent ; le mot de passe
+                // est contrôlé dans la fenêtre de modification ou à la signature.
+                let pw = state.keys.password.to_string();
+                state.keys.start_check(&p, &pw);
+            }
+            Some((i, "edit")) => open_form(state, Some(i)),
+            Some((i, "delete")) => {
+                let p = state.keys.profiles.remove(i);
+                state.keys.status.remove(&p.id);
+                if state.keys.selected.as_deref() == Some(&p.id) {
+                    state.keys.selected = state.keys.profiles.first().map(|p| p.id.clone());
+                }
+                save(state);
+            }
+            _ => {}
+        }
+    });
+}
+
+fn open_form(state: &mut AppState, index: Option<usize>) {
+    let mut form = KeyForm { use_store: cfg!(windows), timestamp_url: keys::DEFAULT_TIMESTAMP.into(), ..Default::default() };
+    if let Some(p) = index.and_then(|i| state.keys.profiles.get(i)) {
+        form.editing = Some(p.id.clone());
+        form.name = p.name.clone();
+        form.subject = p.subject.clone();
+        form.timestamp_url = p.timestamp_url.clone();
+        match &p.source {
+            KeySource::WindowsStore { thumbprint } => {
+                form.use_store = true;
+                form.thumbprint = thumbprint.clone();
+            }
+            KeySource::PfxFile { path } => {
+                form.use_store = false;
+                form.pfx_path = path.display().to_string();
+            }
+        }
+    }
+    state.keys.form = Some(form);
+    state.keys.start_store_list();
+}
+
+/// Fenêtre d'ajout / modification d'un profil de clé.
+pub fn form_window(ctx: &egui::Context, state: &mut AppState) {
+    let Some(mut form) = state.keys.form.take() else { return };
+    let lang = state.lang.clone();
+    let mut open = true;
+    let (mut save_it, mut cancel, mut refresh, mut test) = (false, false, false, false);
+    let title = lang.get(if form.editing.is_some() { "keys.edit_title" } else { "keys.add_title" }).to_string();
+    let store = state.keys.store.clone();
+    let listing = state.keys.store_rx.is_some();
+    let store_error = state.keys.store_error.clone();
+    let test_profile = form_profile(&form);
+    rusty_ui::dialog(
+        ctx,
+        "key_form",
+        rusty_ui::icons::phosphor::KEY,
+        &title,
+        &mut open,
+        |ui| {
+            egui::Grid::new("key_form_grid").num_columns(2).spacing([8.0, 8.0]).show(ui, |ui| {
+                ui.label(lang.get("keys.name"));
+                ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(320.0).hint_text(lang.get("keys.name_hint")));
+                ui.end_row();
+                ui.label(lang.get("keys.source"));
+                ui.vertical(|ui| {
+                    ui.add_enabled_ui(cfg!(windows), |ui| {
+                        ui.radio_value(&mut form.use_store, true, lang.get("keys.source_store_long"));
+                    });
+                    ui.radio_value(&mut form.use_store, false, lang.get("keys.source_pfx_long"));
+                });
+                ui.end_row();
+                if form.use_store {
+                    ui.label(lang.get("keys.certificate"));
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            let current = if form.subject.is_empty() { lang.get("keys.choose_cert").to_string() } else { form.subject.clone() };
+                            egui::ComboBox::from_id_salt("key_store_combo").selected_text(current).width(320.0).show_ui(ui, |ui| {
+                                for c in &store {
+                                    let until = c.not_after.get(..10).unwrap_or(&c.not_after);
+                                    let mark = if c.code_signing { lang.get("keys.code_signing") } else { "" };
+                                    let label = format!("{}  —  {}  ({until}) {mark}", c.subject, c.issuer);
+                                    if ui.selectable_label(form.thumbprint == c.thumbprint, label).clicked() {
+                                        form.thumbprint = c.thumbprint.clone();
+                                        form.subject = c.subject.clone();
+                                        if form.name.trim().is_empty() {
+                                            form.name = c.subject.trim_start_matches("CN=").split(',').next().unwrap_or("").to_string();
+                                        }
+                                    }
+                                }
+                            });
+                            if ui.small_button(rusty_ui::icons::rich(rusty_ui::icons::phosphor::ARROWS_CLOCKWISE, 14.0)).on_hover_text(lang.get("keys.refresh")).clicked() {
+                                refresh = true;
+                            }
+                        });
+                        if listing {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new(lang.get("keys.listing")).small().weak());
+                            });
+                        } else if let Some(e) = &store_error {
+                            ui.label(RichText::new(e).small().color(theme::RED));
+                        } else if store.is_empty() {
+                            ui.label(RichText::new(lang.get("keys.store_empty")).small().weak());
+                        }
+                        ui.label(RichText::new(lang.get("keys.store_help")).small().weak());
+                    });
+                    ui.end_row();
+                } else {
+                    ui.label(lang.get("keys.pfx_file"));
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut form.pfx_path).desired_width(280.0).hint_text("E:\\signature.pfx"));
+                            if ui.small_button(rusty_ui::icons::rich(rusty_ui::icons::phosphor::FOLDER_OPEN, 14.0)).clicked() {
+                                if let Some(f) = rfd::FileDialog::new().add_filter("PFX / P12", &["pfx", "p12"]).pick_file() {
+                                    form.pfx_path = f.display().to_string();
+                                    if form.name.trim().is_empty() {
+                                        form.name = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                                    }
+                                }
+                            }
+                        });
+                        ui.label(RichText::new(lang.get("keys.pfx_help")).small().weak());
+                    });
+                    ui.end_row();
+                    ui.label(lang.get("keys.password"));
+                    ui.add(egui::TextEdit::singleline(&mut *form.test_password).password(true).desired_width(200.0).hint_text(lang.get("keys.password_test_hint")));
+                    ui.end_row();
+                }
+                ui.label(lang.get("keys.timestamp"));
+                ui.vertical(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut form.timestamp_url).desired_width(320.0));
+                    ui.label(RichText::new(lang.get("keys.timestamp_help")).small().weak());
+                });
+                ui.end_row();
+            });
+            ui.add_space(6.0);
+            if let Some(p) = &test_profile {
+                ui.horizontal(|ui| {
+                    if ui.button(lang.get("keys.btn_test")).clicked() {
+                        test = true;
+                    }
+                    status_line(ui, state, p);
+                });
+            }
+            if let Some(e) = &form.error {
+                ui.label(RichText::new(e).color(theme::RED));
+            }
+        },
+        |ui| {
+            if ui.button(RichText::new(lang.get("keys.btn_save")).strong()).clicked() {
+                save_it = true;
+            }
+            if ui.button(lang.get("common.cancel")).clicked() {
+                cancel = true;
+            }
+        },
+    );
+    if refresh {
+        state.keys.start_store_list();
+    }
+    if test {
+        if let Some(p) = &test_profile {
+            let pw = form.test_password.to_string();
+            state.keys.start_check(p, &pw);
+        }
+    }
+    if save_it {
+        match form_profile(&form) {
+            None => form.error = Some(lang.get("keys.incomplete").to_string()),
+            Some(p) => {
+                match state.keys.profiles.iter_mut().find(|e| Some(&e.id) == form.editing.as_ref()) {
+                    // Modification : mêmes identifiant et métadonnées.
+                    Some(existing) => {
+                        existing.name = p.name;
+                        existing.source = p.source;
+                        existing.subject = p.subject;
+                        existing.timestamp_url = p.timestamp_url;
+                    }
+                    None => {
+                        state.keys.selected = Some(p.id.clone());
+                        state.keys.profiles.push(p);
+                    }
+                }
+                save(state);
+                state.status_msg = Some((lang.get("keys.saved").to_string(), theme::GREEN));
+                return;
+            }
+        }
+    }
+    if open && !cancel {
+        state.keys.form = Some(form);
+    }
+}
+
+/// Profil décrit par le formulaire, s'il est complet.
+fn form_profile(form: &KeyForm) -> Option<KeyProfile> {
+    let name = form.name.trim().to_string();
+    if name.is_empty() {
+        return None;
+    }
+    let source = if form.use_store {
+        (!form.thumbprint.is_empty()).then(|| KeySource::WindowsStore { thumbprint: form.thumbprint.clone() })?
+    } else {
+        let path = form.pfx_path.trim();
+        (!path.is_empty()).then(|| KeySource::PfxFile { path: path.into() })?
+    };
+    let mut p = KeyProfile::new(name, source, if form.use_store { form.subject.clone() } else { String::new() });
+    if let Some(id) = &form.editing {
+        p.id = id.clone();
+    }
+    p.timestamp_url = form.timestamp_url.trim().to_string();
+    Some(p)
+}
+
+// ─── Signature ────────────────────────────────────────────────────────────────
+
+/// Bloc « Signer avec une clé » : choix du profil, état, mot de passe (PFX), bouton.
+/// Renvoie true si une signature a été lancée.
+pub fn sign_block(ui: &mut Ui, state: &mut AppState, context: BgSignContext) -> bool {
+    let lang = state.lang.clone();
+    if state.keys.profiles.is_empty() {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(lang.get("keys.none_short")).small().weak());
+            if ui.small_button(lang.get("keys.btn_add")).clicked() {
+                open_form(state, None);
+            }
+        });
+        return false;
+    }
+    let mut started = false;
+    ui.group(|ui| {
+        ui.label(RichText::new(lang.get("keys.sign_title")).strong());
+        ui.add_space(4.0);
+        let before = state.keys.selected.clone();
+        let current = state.keys.selected_profile().map(|p| p.name.clone()).unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(lang.get("keys.profile")).small());
+            egui::ComboBox::from_id_salt(("key_sign_combo", context as u8)).selected_text(current).width(260.0).show_ui(ui, |ui| {
+                for p in state.keys.profiles.clone() {
+                    ui.selectable_value(&mut state.keys.selected, Some(p.id.clone()), p.name);
+                }
+            });
+        });
+        let Some(profile) = state.keys.selected_profile().cloned() else { return };
+        // Vérification dès qu'un profil est choisi (jeton branché ? fichier présent ?).
+        // Pas pendant une signature : le jeton est déjà sollicité.
+        let first_look = !state.keys.status.contains_key(&profile.id) && state.keys.checking.is_none() && state.bg_sign.is_none();
+        if !profile.needs_password() && (before != state.keys.selected || first_look) {
+            state.keys.start_check(&profile, "");
+        }
+        ui.label(RichText::new(source_text(&lang, &profile)).small().weak());
+        status_line(ui, state, &profile);
+        if profile.needs_password() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(lang.get("keys.password")).small());
+                ui.add(egui::TextEdit::singleline(&mut *state.keys.password).password(true).desired_width(200.0));
+            });
+        } else {
+            ui.label(RichText::new(lang.get("keys.pin_note")).small().weak());
+        }
+        let running = state.bg_sign.is_some();
+        let unavailable = matches!(state.keys.status.get(&profile.id), Some(Availability::Unavailable { .. })) && !profile.needs_password();
+        ui.horizontal(|ui| {
+            let can = !running && !state.sign_files.is_empty() && !unavailable && (!profile.needs_password() || !state.keys.password.is_empty());
+            if ui.add_enabled(can, egui::Button::new(RichText::new(lang.get("keys.btn_sign")).strong().color(theme::GREEN_SOFT))).clicked() {
+                start_sign(state, &profile, context);
+                started = true;
+            }
+            if unavailable && ui.small_button(lang.get("keys.btn_check")).clicked() {
+                state.keys.start_check(&profile, "");
+            }
+        });
+    });
+    started
+}
+
+/// Lance la signature du lot avec le profil de clé, dans un fil séparé.
+fn start_sign(state: &mut AppState, profile: &KeyProfile, context: BgSignContext) {
+    let files = state.sign_files.clone();
+    let meta = if profile.metadata.author.is_empty() && profile.metadata.description.is_empty() { state.sign_meta.clone() } else { profile.metadata.clone() };
+    let opts = keys::job::Options {
+        out_dir: state.sign_output_dir.clone(),
+        overwrite: state.sign_overwrite_sig,
+        create_copy: state.sign_create_copy,
+        copy_prefix: state.lang.get("sign.signed_copy_prefix").to_string(),
+    };
+    let password = std::mem::take(&mut state.keys.password);
+    let lang = state.lang.clone();
+    let profile = profile.clone();
+    let total = files.len();
+    let progress = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let progress_clone = progress.clone();
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let text = |r: keys::Reason, d: &str| reason_text(&lang, r, d);
+        let result = keys::job::run(&files, &profile, &password, meta, &opts, &progress_clone, &text);
+        tx.send(result).ok();
+    });
+    state.quick_sign_errors.clear();
+    // Prochaine vérification : l'état a pu changer (jeton retiré…).
+    state.keys.status.remove(&state.keys.selected.clone().unwrap_or_default());
+    state.bg_sign = Some(crate::app::BgSign { rx, progress, total, context });
+}

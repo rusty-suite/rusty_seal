@@ -135,6 +135,8 @@ pub struct AppState {
 
     /// Dossier de travail (coffres, audit, langues, réglages).
     pub workdir: std::path::PathBuf,
+    /// Clés de signature externes (jeton USB, magasin Windows, PFX), hors coffre.
+    pub keys: crate::ui::key_panel::KeyUi,
 
     // Sign output options
     pub sign_output_dir: Option<std::path::PathBuf>,
@@ -215,6 +217,7 @@ impl AppState {
             status_msg: None,
             status_timer: 0.0,
             pending_tab_switch: None,
+            keys: crate::ui::key_panel::KeyUi::load(&workdir),
             workdir,
             sign_output_dir: None,
             sign_overwrite_sig: true,
@@ -240,10 +243,6 @@ pub fn save_vault_registry(path: &std::path::Path, registry: &[VaultRecord]) {
         // Écriture atomique : une coupure ne laisse pas un registre tronqué.
         crate::safe_io::write_atomic(path, json.as_bytes()).ok();
     }
-}
-
-pub fn load_vault_registry(path: &std::path::Path) -> Vec<VaultRecord> {
-    load_vault_registry_checked(path).0
 }
 
 /// Lit le registre des coffres enregistrés. Les entrées lisibles sont gardées une à une ;
@@ -398,6 +397,9 @@ pub struct RustySealApp {
 impl RustySealApp {
     pub fn new(cc: &eframe::CreationContext<'_>, state: AppState, initial_tab: Tab, settings: Settings, args_rx: Receiver<Vec<String>>, rolled_back: Option<String>) -> Self {
         theme::apply(&cc.egui_ctx);
+        // Clic droit déjà inscrit : chemin du programme et libellé remis à jour.
+        let tr = state.lang.clone();
+        std::thread::spawn(move || crate::ui::settings_panel::refresh_context_menu(&tr));
         let mut logo = Logo::new(LogoAnim::Encrypt);
         logo.play_launch(0.0);
         let mut app = Self {
@@ -633,6 +635,11 @@ impl eframe::App for RustySealApp {
                 }));
             }
         }
+        // Vérifications de clés et liste du magasin Windows (fils séparés).
+        if self.state.keys.poll() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        crate::ui::key_panel::form_window(ctx, &mut self.state);
         let has_bg_task = self.state.bg_cert_gen.is_some() || self.state.bg_sign.is_some();
         // Le point du logo suit les tâches de fond (charte, 04).
         if has_bg_task && !self.had_bg_task {

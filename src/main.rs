@@ -14,6 +14,7 @@ mod audit;
 mod cert;
 mod error;
 mod i18n;
+mod keys;
 mod proc;
 mod safe_io;
 mod profile;
