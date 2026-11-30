@@ -10,7 +10,8 @@ use crate::vault::types::SigningMetadata;
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     let lang = state.lang.clone();
 
-    if state.vault.is_locked() {
+    // Coffre verrouillé : la signature par clé externe reste possible.
+    if state.vault.is_locked() && state.keys.profiles.is_empty() {
         ui.label(RichText::new(format!("{}", lang.get("common.vault_locked"))).color(theme::YELLOW));
         return;
     }
@@ -175,6 +176,13 @@ fn show_sign_config(ui: &mut Ui, state: &mut AppState) {
     }
 
     let lang = state.lang.clone();
+
+    crate::ui::key_panel::sign_block(ui, state, crate::app::BgSignContext::SignPanel);
+    if state.vault.is_locked() {
+        ui.label(RichText::new(lang.get("keys.vault_locked_hint")).small().weak());
+        return;
+    }
+    ui.add_space(8.0);
 
     ui.label(RichText::new(lang.get("sign.config")).strong());
     ui.add_space(4.0);

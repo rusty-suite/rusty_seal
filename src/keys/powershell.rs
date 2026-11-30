@@ -1,0 +1,268 @@
+//! Accès aux clés externes par PowerShell (Windows) : liste du magasin, vérification,
+//! signature. Un seul processus par opération : pour un lot de fichiers, le PIN du jeton
+//! n'est demandé qu'une fois.
+//!
+//! La requête (dont le mot de passe d'un PFX) passe par l'entrée standard, jamais par la
+//! ligne de commande (visible des autres processus) ni par un fichier temporaire.
+
+use super::{Availability, KeyProfile, KeySource, Reason, StoreCert};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use serde::Deserialize;
+use std::io::Write;
+use std::process::Stdio;
+
+/// Fonctions communes : certificat demandé et sa clé privée.
+const COMMON: &str = r#"
+$ErrorActionPreference = 'Stop'
+$req = [Console]::In.ReadToEnd() | ConvertFrom-Json
+function Fail($code, $detail) { throw ("RSEAL:" + $code + ":" + $detail) }
+function Get-SigningCert($req) {
+  if ($req.source -eq 'store') {
+    $c = Get-Item -LiteralPath ('Cert:\CurrentUser\My\' + $req.thumbprint) -ErrorAction SilentlyContinue
+    if (-not $c) { Fail 'NOT_FOUND' $req.thumbprint }
+    return $c
+  }
+  if (-not (Test-Path -LiteralPath $req.pfx)) { Fail 'NO_FILE' $req.pfx }
+  $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
+  try { return New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($req.pfx, [string]$req.password, $flags) }
+  catch { Fail 'BAD_PASSWORD' $_.Exception.Message }
+}
+function Get-SigningKey($c) {
+  if (-not $c.HasPrivateKey) { Fail 'NO_KEY' '' }
+  try {
+    $k = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c)
+    if (-not $k) { $k = [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey($c) }
+  } catch { Fail 'NO_KEY' $_.Exception.Message }
+  if (-not $k) { Fail 'NO_KEY' '' }
+  return $k
+}
+function Out-Error($e) {
+  $m = $e.Exception.Message
+  if ($m -like 'RSEAL:*') { $p = $m.Split(':', 3); return @{ ok = $false; code = $p[1]; detail = $p[2] } }
+  return @{ ok = $false; code = 'OTHER'; detail = $m }
+}
+"#;
+
+const LIST: &str = r#"
+$out = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.HasPrivateKey } | ForEach-Object {
+  $cs = $false
+  foreach ($x in $_.Extensions) {
+    if ($x -is [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]) {
+      foreach ($o in $x.EnhancedKeyUsages) { if ($o.Value -eq '1.3.6.1.5.5.7.3.3') { $cs = $true } }
+    }
+  }
+  @{ thumbprint = $_.Thumbprint; subject = $_.Subject; issuer = $_.Issuer; not_after = $_.NotAfter.ToUniversalTime().ToString('o'); code_signing = $cs }
+})
+ConvertTo-Json -InputObject $out -Compress -Depth 3
+"#;
+
+const CHECK: &str = r#"
+try {
+  $c = Get-SigningCert $req
+  if ($c.NotAfter -lt (Get-Date)) { Fail 'EXPIRED' $c.NotAfter.ToString('o') }
+  $k = Get-SigningKey $c
+  $out = @{ ok = $true; cert = [Convert]::ToBase64String($c.RawData); subject = $c.Subject; not_after = $c.NotAfter.ToUniversalTime().ToString('o') }
+} catch { $out = Out-Error $_ }
+ConvertTo-Json -InputObject $out -Compress
+"#;
+
+/// Signature d'un lot : Authenticode (avec horodatage si possible) ou octets bruts (`.sig`).
+const SIGN: &str = r#"
+try {
+  $c = Get-SigningCert $req
+  $k = $null
+  $results = @()
+  foreach ($it in $req.items) {
+    try {
+      if ($it.kind -eq 'authenticode') {
+        $r = $null; $ts = $false
+        if ($req.timestamp) {
+          try { $r = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256 -TimestampServer $req.timestamp; $ts = $true } catch { $r = $null }
+        }
+        if (-not $r -or ($r.Status -ne 'Valid' -and $r.Status -ne 'UnknownError')) {
+          $r = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256; $ts = $false
+        }
+        $st = [string]$r.Status
+        if ($st -eq 'Valid' -or $st -eq 'UnknownError') { $results += @{ path = $it.path; ok = $true; timestamped = $ts; status = $st } }
+        else { $results += @{ path = $it.path; ok = $false; detail = ($st + ' ' + $r.StatusMessage) } }
+      } else {
+        if (-not $k) { $k = Get-SigningKey $c }
+        $bytes = [Convert]::FromBase64String($it.data)
+        if ($k -is [System.Security.Cryptography.RSA]) {
+          $sig = $k.SignData($bytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        } elseif ($k.KeySize -eq 384) {
+          $sig = $k.SignData($bytes, [System.Security.Cryptography.HashAlgorithmName]::SHA384)
+        } else {
+          $sig = $k.SignData($bytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+        }
+        $results += @{ path = $it.path; ok = $true; sig = [Convert]::ToBase64String($sig) }
+      }
+    } catch { $e = Out-Error $_; $results += @{ path = $it.path; ok = $false; detail = ($e.code + ' ' + $e.detail) } }
+  }
+  $out = @{ ok = $true; results = $results }
+} catch { $out = Out-Error $_ }
+ConvertTo-Json -InputObject $out -Compress -Depth 4
+"#;
+
+/// Lance PowerShell avec `script`, la requête JSON sur l'entrée standard.
+fn run(script: &str, request: &serde_json::Value) -> Result<String, String> {
+    // -EncodedCommand (UTF-16LE en base64) : pas de souci de guillemets dans le script.
+    let full = format!("{COMMON}\n{script}");
+    let utf16: Vec<u8> = full.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut child = crate::proc::command("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &B64.encode(utf16)])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("PowerShell : {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(request.to_string().as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if stdout.is_empty() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(stdout)
+}
+
+fn source_request(profile: &KeyProfile, password: &str) -> serde_json::Value {
+    match &profile.source {
+        KeySource::WindowsStore { thumbprint } => serde_json::json!({ "source": "store", "thumbprint": thumbprint }),
+        KeySource::PfxFile { path } => serde_json::json!({ "source": "pfx", "pfx": path, "password": password }),
+    }
+}
+
+pub fn list_store() -> Result<Vec<StoreCert>, String> {
+    let text = run(LIST, &serde_json::json!({}))?;
+    let mut certs: Vec<StoreCert> = serde_json::from_str(&text).map_err(|e| format!("{e} : {text}"))?;
+    certs.sort_by(|a, b| b.code_signing.cmp(&a.code_signing).then(a.subject.cmp(&b.subject)));
+    Ok(certs)
+}
+
+#[derive(Deserialize)]
+struct CheckReply {
+    ok: bool,
+    #[serde(default)]
+    cert: String,
+    #[serde(default)]
+    subject: String,
+    #[serde(default)]
+    not_after: String,
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    detail: String,
+}
+
+pub fn check(profile: &KeyProfile, password: &str) -> Availability {
+    let reply = run(CHECK, &source_request(profile, password)).and_then(|t| serde_json::from_str::<CheckReply>(&t).map_err(|e| format!("{e} : {t}")));
+    match reply {
+        Ok(r) if r.ok => match B64.decode(&r.cert) {
+            Ok(cert_der) => Availability::Ready { cert_der, subject: r.subject, not_after: r.not_after },
+            Err(e) => Availability::Unavailable { reason: Reason::Other, detail: e.to_string() },
+        },
+        Ok(r) => Availability::Unavailable { reason: Reason::from_code(&r.code), detail: r.detail },
+        Err(e) => Availability::Unavailable { reason: Reason::Other, detail: e },
+    }
+}
+
+/// Élément d'un lot à signer.
+pub enum Item {
+    /// Signature Authenticode intégrée au fichier.
+    Authenticode(std::path::PathBuf),
+    /// Octets à signer (message canonique d'un `.sig`).
+    Data(std::path::PathBuf, Vec<u8>),
+}
+
+/// Résultat d'un élément.
+#[derive(Debug, Deserialize)]
+pub struct ItemResult {
+    pub ok: bool,
+    #[serde(default)]
+    pub sig: String,
+    #[serde(default)]
+    pub timestamped: bool,
+    #[serde(default)]
+    pub detail: String,
+}
+
+#[derive(Deserialize)]
+struct SignReply {
+    ok: bool,
+    #[serde(default)]
+    results: Vec<ItemResult>,
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    detail: String,
+}
+
+/// Signe le lot ; erreur globale (clé absente…) ou un résultat par élément, dans l'ordre.
+pub fn sign(profile: &KeyProfile, password: &str, items: &[Item]) -> Result<Vec<ItemResult>, (Reason, String)> {
+    let mut req = source_request(profile, password);
+    req["timestamp"] = serde_json::json!(profile.timestamp_url.trim());
+    req["items"] = items
+        .iter()
+        .map(|it| match it {
+            Item::Authenticode(p) => serde_json::json!({ "kind": "authenticode", "path": p }),
+            Item::Data(p, bytes) => serde_json::json!({ "kind": "data", "path": p, "data": B64.encode(bytes) }),
+        })
+        .collect();
+    let text = run(SIGN, &req).map_err(|e| (Reason::Other, e))?;
+    let reply: SignReply = serde_json::from_str(&text).map_err(|e| (Reason::Other, format!("{e} : {text}")))?;
+    if !reply.ok {
+        return Err((Reason::from_code(&reply.code), reply.detail));
+    }
+    // ConvertTo-Json écrit un tableau d'un seul élément comme un objet : géré par serde
+    // seulement si c'est bien un tableau, d'où `@()` dans le script.
+    if reply.results.len() != items.len() {
+        return Err((Reason::Other, format!("{} / {}", reply.results.len(), items.len())));
+    }
+    Ok(reply.results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Certificat de test créé dans le magasin, utilisé, puis supprimé : lancé à la main
+    /// (`cargo test -- --ignored store_round_trip`), il modifie le magasin de l'utilisateur.
+    #[test]
+    #[ignore]
+    fn store_round_trip() {
+        let mk = r#"$c = New-SelfSignedCertificate -Subject 'CN=Rusty Seal test' -Type CodeSigningCert -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm RSA -KeyLength 3072; $c.Thumbprint"#;
+        let out = crate::proc::command("powershell").args(["-NoProfile", "-Command", mk]).output().unwrap();
+        let thumb = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        assert_eq!(thumb.len(), 40, "{thumb}");
+        let profile = KeyProfile::new("t".into(), KeySource::WindowsStore { thumbprint: thumb.clone() }, String::new());
+        let listed = list_store().unwrap();
+        assert!(listed.iter().any(|c| c.thumbprint == thumb && c.code_signing));
+        let Availability::Ready { cert_der, .. } = check(&profile, "") else { panic!("clé indisponible") };
+        assert_eq!(super::super::algorithm_of(&cert_der).as_deref(), Some("RSA 3072"));
+        let dir = std::env::temp_dir().join(format!("rseal_ps_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("a.ps1");
+        std::fs::write(&script, "Write-Output 1\r\n").unwrap();
+        let mut p = profile.clone();
+        p.timestamp_url.clear();
+        let r = sign(&p, "", &[Item::Authenticode(script.clone()), Item::Data(dir.join("x.bin"), b"message".to_vec())]).unwrap();
+        assert!(r[0].ok, "{}", r[0].detail);
+        assert!(std::fs::read_to_string(&script).unwrap().contains("SIG # Begin signature block"));
+        assert!(r[1].ok && !r[1].sig.is_empty(), "{}", r[1].detail);
+        // Signature brute vérifiée avec la clé publique du certificat (comme un `.sig`).
+        {
+            use x509_parser::prelude::*;
+            let (_, x) = X509Certificate::from_der(&cert_der).unwrap();
+            let sig = B64.decode(&r[1].sig).unwrap();
+            let pk = ring::signature::UnparsedPublicKey::new(&ring::signature::RSA_PKCS1_2048_8192_SHA256, x.public_key().subject_public_key.data.as_ref());
+            assert!(pk.verify(b"message", &sig).is_ok());
+        }
+        let del = format!(r"Remove-Item -LiteralPath 'Cert:\CurrentUser\My\{thumb}'");
+        crate::proc::command("powershell").args(["-NoProfile", "-Command", &del]).output().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        let gone = Availability::Unavailable { reason: Reason::NotFound, detail: String::new() };
+        assert!(matches!(check(&profile, ""), Availability::Unavailable { reason: Reason::NotFound, .. }), "{gone:?}");
+    }
+}

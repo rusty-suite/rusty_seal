@@ -50,7 +50,7 @@ pub struct CertEntry {
     pub history: Vec<CertHistory>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct SigningMetadata {
     pub version: String,
     pub author: String,

@@ -8,6 +8,10 @@ use crate::vault::types::{Profile, SigningMetadata};
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     let lang = state.lang.clone();
 
+    // Clés de signature externes : sans secret, utilisables coffre verrouillé.
+    crate::ui::key_panel::manage(ui, state);
+    ui.add_space(8.0);
+
     if state.vault.is_locked() {
         ui.label(RichText::new(format!("{}", lang.get("common.vault_locked"))).color(theme::YELLOW));
         return;

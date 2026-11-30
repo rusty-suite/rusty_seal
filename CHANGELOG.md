@@ -8,6 +8,26 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Clés de signature externes (onglet Profils) : certificat de Windows ou jeton USB
+  (SafeNet, YubiKey…), ou fichier PFX/P12 (par exemple sur une clé USB). Profil sans
+  secret, utilisable coffre verrouillé ; la clé est vérifiée avant chaque signature
+  (jeton branché, fichier présent, mot de passe, expiration) ; le PIN est demandé par
+  Windows ou le pilote du jeton, une seule fois par lot.
+- Avec une clé externe : signature Authenticode intégrée et horodatée pour les programmes
+  et scripts (exe, dll, msi, ps1…), `.sig` habituel pour les autres fichiers.
+- Signature rapide (clic droit) et onglet Signer : bloc « Signer avec une clé de signature ».
+
+### Modifié
+- Clic droit « Signer avec Rusty Seal » : entrée visible au-delà de 15 fichiers
+  sélectionnés, disponible aussi sous Linux (Dolphin, Nautilus), chemin du programme remis
+  à jour au démarrage (application portable).
+- Recherche des mises à jour à chaque démarrage (et non plus une fois par jour).
+
+### Corrigé
+- Les signatures `.sig` faites avec un certificat RSA étaient déclarées invalides à la
+  vérification (clé publique mal transmise à la bibliothèque de vérification).
+
 ## [0.5.2] - 2026-11-30
 
 ### Modifié
