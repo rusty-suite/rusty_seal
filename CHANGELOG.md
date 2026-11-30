@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.6.0] - 2026-11-30
+
 ### Ajouté
 - Clés de signature externes (onglet Profils) : certificat de Windows ou jeton USB
   (SafeNet, YubiKey…), ou fichier PFX/P12 (par exemple sur une clé USB). Profil sans
