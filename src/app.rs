@@ -227,6 +227,9 @@ pub struct AppState {
     pub quick_sign_done: Option<(usize, usize)>, // (signed, skipped)
     pub quick_sign_signed_paths: Vec<(std::path::PathBuf, std::path::PathBuf)>,
     pub quick_sign_errors: Vec<String>,
+    /// Certificats relus dans les fichiers signés (page de résultat).
+    pub quick_sign_inspect: Vec<(PathBuf, crate::viewer::FileCerts)>,
+    pub quick_sign_inspect_rx: Option<std::sync::mpsc::Receiver<Vec<(PathBuf, crate::viewer::FileCerts)>>>,
     // Remembers the profile active when an incompatibility was detected,
     // so we can offer to create a similar profile with the new compatible cert.
     pub sign_profile_before_compat_change: Option<String>,
@@ -309,6 +312,8 @@ impl AppState {
             quick_sign_mode: false,
             quick_sign_done: None,
             quick_sign_signed_paths: vec![],
+            quick_sign_inspect: Vec::new(),
+            quick_sign_inspect_rx: None,
             quick_sign_errors: vec![],
             sign_profile_before_compat_change: None,
             close_requested: false,

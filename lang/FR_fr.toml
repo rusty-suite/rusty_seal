@@ -178,6 +178,13 @@ cert_alias_add    = "Ajouter un certificat"
 cert_aliases_hint = "Optionnel : ajoutez des alternatives compatibles (ex. RSA pour les .ps1 Authenticode)"
 
 [sign]
+errors_title = "Signature non effectuée"
+kind_authenticode = "signature Authenticode intégrée"
+kind_sidecar = "signature .sig à côté"
+file_ready = "Prêt à être signé."
+done_title = "{n} fichier(s) signé(s)"
+done_checked = "Chaque fichier a été relu : la signature est présente et faite avec le certificat choisi."
+remove_file = "Retirer ce fichier"
 pe_info = "Programmes (.exe, .dll, .msi…) : une clé de signature les signe en Authenticode (visible dans les propriétés de Windows) ; un certificat du coffre ajoute une signature .sig à côté."
 title = "Signer des fichiers"
 files = "Fichiers à signer"

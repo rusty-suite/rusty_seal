@@ -180,6 +180,13 @@ cert_alias_add    = "Add certificate"
 cert_aliases_hint = "Optional: add compatible alternatives (e.g. RSA for .ps1 Authenticode)"
 
 [sign]
+errors_title = "Signing not done"
+kind_authenticode = "embedded Authenticode signature"
+kind_sidecar = ".sig signature next to it"
+file_ready = "Ready to be signed."
+done_title = "{n} file(s) signed"
+done_checked = "Each file was read back: the signature is there and made with the chosen certificate."
+remove_file = "Remove this file"
 pe_info = "Programs (.exe, .dll, .msi…): a signing key signs them with Authenticode (shown in Windows file properties); a vault certificate adds a .sig signature next to them."
 title = "Sign files"
 files = "Files to sign"

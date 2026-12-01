@@ -178,6 +178,13 @@ cert_alias_add    = "Aggiungi certificato"
 cert_aliases_hint = "Opzionale: aggiungi alternative compatibili (es. RSA per .ps1 Authenticode)"
 
 [sign]
+errors_title = "Firma non eseguita"
+kind_authenticode = "firma Authenticode incorporata"
+kind_sidecar = "firma .sig accanto"
+file_ready = "Pronto per la firma."
+done_title = "{n} file firmato/i"
+done_checked = "Ogni file è stato riletto: la firma è presente e fatta con il certificato scelto."
+remove_file = "Rimuovi questo file"
 pe_info = "Programmi (.exe, .dll, .msi…): una chiave di firma li firma con Authenticode (visibile nelle proprietà di Windows); un certificato della cassaforte aggiunge accanto una firma .sig."
 title            = "Firma file"
 files            = "File da firmare"
