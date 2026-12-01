@@ -27,6 +27,9 @@ pub struct CertInfo {
 
 /// Ce que porte un fichier.
 #[derive(Debug, Clone, PartialEq)]
+// Authenticode n'existe que sous Windows : variante jamais construite ailleurs (un tel
+// avertissement fait planter rustc 1.94 sous Linux).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum FileCerts {
     /// Fichier de certificat(s).
     CertFile(Vec<CertInfo>),
