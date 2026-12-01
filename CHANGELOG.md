@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.10.2] - 2026-12-01
+
 ### Corrigé
 - Clé de signature annoncée « certificat introuvable » alors que la carte est branchée et le certificat bien dans Windows : le magasin est maintenant lu directement par Windows (API X509Store) et non plus par le lecteur `Cert:` de PowerShell, qui dépend d'un module parfois non chargé.
 - Accents des noms de certificats (« Bänziger ») : les échanges avec PowerShell se font en octets UTF-8, aussi sans console.
