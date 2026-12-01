@@ -180,6 +180,12 @@ cert_alias_add    = "Add certificate"
 cert_aliases_hint = "Optional: add compatible alternatives (e.g. RSA for .ps1 Authenticode)"
 
 [sign]
+checking_existing = "Looking for an existing signature…"
+already_signed = "Already signed by {who}: will not be signed again."
+will_resign = "Already signed by {who}: will be signed again."
+resign_anyway = "Sign anyway"
+keep_existing = "Keep the current signature"
+all_already_signed = "All files are already signed: nothing to do."
 errors_title = "Signing not done"
 kind_authenticode = "embedded Authenticode signature"
 kind_sidecar = ".sig signature next to it"
@@ -257,6 +263,12 @@ context_menu_label = "Sign with Rusty Seal"
 
 
 [keys]
+auto_opened = "{name} was opened: unlock the key, Rusty Seal checks it again on its own."
+pin_prompt = "Enter the card PIN in the Windows window"
+pin_prompt_help = "It may open behind Rusty Seal. The PIN is asked only once for the whole batch."
+reason_pin_cancelled = "PIN entry cancelled: nothing was signed."
+reason_pin_wrong = "Wrong PIN: nothing was signed (careful, the card locks after several errors)."
+reason_pin_blocked = "PIN blocked: unblock the card with proCertum CardManager (PUK code)."
 open_software = "Open {name}"
 open_software_help = "Opens the key's software to unlock it (PIN, SimplySign sign-in); the key is checked again automatically for one minute."
 waiting_unlock = "Waiting for the key to be unlocked..."

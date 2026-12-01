@@ -178,6 +178,12 @@ cert_alias_add    = "Aggiungi certificato"
 cert_aliases_hint = "Opzionale: aggiungi alternative compatibili (es. RSA per .ps1 Authenticode)"
 
 [sign]
+checking_existing = "Ricerca di una firma esistente…"
+already_signed = "Già firmato da {who}: non sarà firmato di nuovo."
+will_resign = "Già firmato da {who}: sarà firmato di nuovo."
+resign_anyway = "Firma comunque"
+keep_existing = "Mantieni la firma attuale"
+all_already_signed = "Tutti i file sono già firmati: niente da fare."
 errors_title = "Firma non eseguita"
 kind_authenticode = "firma Authenticode incorporata"
 kind_sidecar = "firma .sig accanto"
@@ -255,6 +261,12 @@ context_menu_label = "Firma con Rusty Seal"
 
 
 [keys]
+auto_opened = "{name} è stato aperto: sblocca la chiave, Rusty Seal la ricontrolla da solo."
+pin_prompt = "Inserisci il PIN della carta nella finestra di Windows"
+pin_prompt_help = "Può aprirsi dietro Rusty Seal. Il PIN viene chiesto una sola volta per tutto il lotto."
+reason_pin_cancelled = "Inserimento del PIN annullato: non è stato firmato nulla."
+reason_pin_wrong = "PIN errato: non è stato firmato nulla (attenzione, la carta si blocca dopo diversi errori)."
+reason_pin_blocked = "PIN bloccato: sblocca la carta con proCertum CardManager (codice PUK)."
 open_software = "Apri {name}"
 open_software_help = "Apre il software della chiave per sbloccarla (PIN, accesso SimplySign); la chiave viene verificata di nuovo automaticamente per un minuto."
 waiting_unlock = "In attesa dello sblocco della chiave..."

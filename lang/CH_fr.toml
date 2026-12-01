@@ -178,6 +178,12 @@ cert_alias_add    = "Ajouter un certificat"
 cert_aliases_hint = "Optionnel : ajoutez des alternatives compatibles (ex. RSA pour les .ps1 Authenticode)"
 
 [sign]
+checking_existing = "Recherche d'une signature existante…"
+already_signed = "Déjà signé par {who} : ne sera pas signé à nouveau."
+will_resign = "Déjà signé par {who} : sera signé à nouveau."
+resign_anyway = "Signer quand même"
+keep_existing = "Garder la signature actuelle"
+all_already_signed = "Tous les fichiers sont déjà signés : rien à faire."
 errors_title = "Signature non effectuée"
 kind_authenticode = "signature Authenticode intégrée"
 kind_sidecar = "signature .sig à côté"
@@ -255,6 +261,12 @@ context_menu_label = "Signer avec Rusty Seal"
 
 
 [keys]
+auto_opened = "{name} a été ouvert : déverrouillez la clé, Rusty Seal la revérifie tout seul."
+pin_prompt = "Saisissez le PIN de la carte dans la fenêtre de Windows"
+pin_prompt_help = "Elle peut s'ouvrir derrière Rusty Seal. Le PIN n'est demandé qu'une fois pour tout le lot."
+reason_pin_cancelled = "Saisie du PIN annulée : rien n'a été signé."
+reason_pin_wrong = "PIN incorrect : rien n'a été signé (attention, la carte se bloque après plusieurs erreurs)."
+reason_pin_blocked = "PIN bloqué : débloquez la carte avec proCertum CardManager (code PUK)."
 open_software = "Ouvrir {name}"
 open_software_help = "Ouvre le logiciel de la clé pour la déverrouiller (PIN, connexion SimplySign) ; la clé est revérifiée automatiquement pendant une minute."
 waiting_unlock = "En attente du déverrouillage de la clé..."

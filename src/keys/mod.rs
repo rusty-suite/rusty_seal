@@ -237,6 +237,10 @@ pub enum Reason {
     /// Certificat présent mais sans clé privée accessible (jeton absent, PIN refusé…).
     NoKey,
     Expired,
+    /// PIN de la carte : saisie annulée, PIN faux, PIN bloqué.
+    PinCancelled,
+    PinWrong,
+    PinBlocked,
     /// Fonction réservée à Windows.
     #[cfg_attr(windows, allow(dead_code))]
     Unsupported,
@@ -251,6 +255,9 @@ impl Reason {
             Self::BadPassword => "keys.reason_bad_password",
             Self::NoKey => "keys.reason_no_key",
             Self::Expired => "keys.reason_expired",
+            Self::PinCancelled => "keys.reason_pin_cancelled",
+            Self::PinWrong => "keys.reason_pin_wrong",
+            Self::PinBlocked => "keys.reason_pin_blocked",
             Self::Unsupported => "keys.reason_unsupported",
             Self::Other => "keys.reason_other",
         }
@@ -264,6 +271,9 @@ impl Reason {
             "BAD_PASSWORD" => Self::BadPassword,
             "NO_KEY" => Self::NoKey,
             "EXPIRED" => Self::Expired,
+            "PIN_CANCELLED" => Self::PinCancelled,
+            "PIN_WRONG" => Self::PinWrong,
+            "PIN_BLOCKED" => Self::PinBlocked,
             _ => Self::Other,
         }
     }
