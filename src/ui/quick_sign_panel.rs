@@ -44,72 +44,106 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         }
     }
 
-    // Mise en page de la charte : colonne alignée à gauche, titre de page, cartes.
-    ui.add_space(rusty_ui::tokens::SPACE_4);
-    ui.vertical(|ui| {
-        ui.set_max_width(560.0);
+    // Page type « Une tâche » (charte 01) : cartes des fichiers, réglages (clé), actions à
+    // droite, bannière de résultat. Le nom du programme est dans l'en-tête.
+    use rusty_ui::tokens as tk;
 
-        ui.label(rusty_ui::Text::Title.rich(lang.get("common.quick_sign_title")).color(rusty_ui::tokens::TEXT_PRIMARY));
-        ui.add_space(rusty_ui::tokens::SPACE_4);
+    // Signature terminée : lecture des fichiers signés (certificat relu dans chaque fichier).
+    if let Some(r) = state.quick_sign_inspect_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        state.quick_sign_inspect = r;
+        state.quick_sign_inspect_rx = None;
+    }
 
-        if let Some((signed, skipped)) = state.quick_sign_done {
-            show_done(ui, state, signed, skipped);
-            return;
-        }
+    if let Some((signed, skipped)) = state.quick_sign_done {
+        show_done(ui, state, signed, skipped);
+        return;
+    }
 
-        show_files(ui, state);
-        ui.add_space(12.0);
+    // Erreurs de la dernière signature (clé comme coffre) : toujours visibles.
+    if !state.quick_sign_errors.is_empty() {
+        let text = state.quick_sign_errors.join("\n");
+        rusty_ui::banner(ui, rusty_ui::Tone::Error, lang.get("sign.errors_title"), Some(&text));
+        ui.add_space(tk::SPACE_4);
+    }
 
-        // Clé de signature (jeton USB, magasin Windows, PFX) : sans coffre.
-        if crate::ui::key_panel::sign_block(ui, state, crate::app::BgSignContext::QuickSign) {
-            return;
-        }
-        if !state.keys.profiles.is_empty() {
-            ui.add_space(rusty_ui::tokens::SPACE_4);
-            ui.label(rusty_ui::Text::Overline.rich(lang.get("keys.or_vault")).color(rusty_ui::tokens::TEXT_SECONDARY));
-            ui.add_space(rusty_ui::tokens::SPACE_2);
-        }
+    show_files(ui, state);
+    ui.add_space(tk::SPACE_4);
 
-        if state.vault.is_locked() {
-            show_unlock_step(ui, state);
-        } else {
-            show_profile_step(ui, state);
-        }
-    });
+    // Clé de signature (jeton USB, magasin Windows, PFX) : sans coffre.
+    if crate::ui::key_panel::sign_block(ui, state, crate::app::BgSignContext::QuickSign) {
+        return;
+    }
+    if !state.keys.profiles.is_empty() {
+        ui.add_space(tk::SPACE_4);
+        ui.label(rusty_ui::Text::Overline.rich(lang.get("keys.or_vault")).color(tk::TEXT_SECONDARY));
+    }
+
+    if state.vault.is_locked() {
+        show_unlock_step(ui, state);
+    } else {
+        show_profile_step(ui, state);
+    }
 }
 
-fn show_files(ui: &mut Ui, state: &AppState) {
+/// Signature appliquée à un fichier (texte de la carte).
+fn kind_text(lang: &crate::i18n::Lang, path: &std::path::Path) -> String {
+    if crate::keys::is_authenticode_target(path) { lang.get("sign.kind_authenticode").to_string() } else { lang.get("sign.kind_sidecar").to_string() }
+}
+
+/// Une carte par fichier (fiche FileCard) ; au-delà de quelques fichiers, une liste compacte.
+fn show_files(ui: &mut Ui, state: &mut AppState) {
+    use rusty_ui::{tokens as tk, Text};
     let lang = state.lang.clone();
-    let n = state.sign_files.len();
-
-    ui.label(rusty_ui::Text::Overline.rich(format!("{}  ({})", lang.get("sign.files"), n)).color(rusty_ui::tokens::TEXT_SECONDARY));
-    rusty_ui::card(ui, |ui| {
-
-        egui::ScrollArea::vertical()
-            .id_salt("qs_files_scroll")
-            .max_height(130.0)
-            .show(ui, |ui| {
-                for f in &state.sign_files {
-                    let name = f.file_name().unwrap_or_default().to_string_lossy();
-                    let dir = f
-                        .parent()
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .unwrap_or_default();
+    let mut remove = None;
+    if state.sign_files.len() <= 3 {
+        for (i, f) in state.sign_files.iter().enumerate() {
+            let name = f.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let dir = f.parent().map(|p| p.display().to_string()).unwrap_or_default();
+            let size = std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+            let meta = format!("{} · {}", human_size(size), kind_text(&lang, f));
+            if rusty_ui::file_card(ui, &name, &meta, &dir, |ui| {
+                ui.label(Text::Caption.rich(lang.get("sign.file_ready")).color(tk::TEXT_SECONDARY));
+            }) {
+                remove = Some(i);
+            }
+            ui.add_space(tk::SPACE_2);
+        }
+    } else {
+        ui.label(Text::Overline.rich(format!("{}  ({})", lang.get("sign.files"), state.sign_files.len())).color(tk::TEXT_SECONDARY));
+        rusty_ui::card(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("qs_files_scroll").max_height(200.0).show(ui, |ui| {
+                for (i, f) in state.sign_files.iter().enumerate() {
+                    let name = f.file_name().unwrap_or_default().to_string_lossy().to_string();
                     ui.horizontal(|ui| {
-                        ui.label(rusty_ui::icons::rich(rusty_ui::icons::FILE, 14.0).color(rusty_ui::tokens::TEXT_SECONDARY));
-                        ui.label(RichText::new(name.as_ref()).small().strong());
-                        // Dossier coupé avec « … » s'il est trop long, complet en infobulle (charte, 05).
-                        ui.add(egui::Label::new(RichText::new(&dir).small().weak()).truncate()).on_hover_text(&dir);
+                        ui.label(rusty_ui::icons::rich(rusty_ui::icons::FILE, 16.0).color(tk::TEXT_SECONDARY));
+                        ui.label(Text::Body.rich(&name).color(tk::TEXT_PRIMARY)).on_hover_text(f.display().to_string());
+                        ui.label(Text::Caption.rich(kind_text(&lang, f)).color(tk::TEXT_MUTED));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if rusty_ui::icon_button(ui, rusty_ui::icons::CLOSE, lang.get("sign.remove_file")).clicked() {
+                                remove = Some(i);
+                            }
+                        });
                     });
                 }
             });
-
-    });
-    // Programmes : Authenticode avec une clé de signature, `.sig` avec un certificat du coffre.
+        });
+    }
+    if let Some(i) = remove {
+        state.sign_files.remove(i);
+    }
+    // Programmes et coffre seul : ils recevraient un .sig, pas une signature Windows.
     let pe_count = state.sign_files.iter().filter(|p| is_pe_file(p)).count();
-    if pe_count > 0 {
-        let text = if state.keys.profiles.is_empty() { lang.get("sign.compat_pe_warn") } else { lang.get("sign.pe_info") };
-        rusty_ui::banner(ui, rusty_ui::Tone::Info, text, None);
+    if pe_count > 0 && state.keys.profiles.is_empty() {
+        rusty_ui::banner(ui, rusty_ui::Tone::Warning, lang.get("sign.compat_pe_warn"), None);
+    }
+}
+
+fn human_size(n: u64) -> String {
+    match n {
+        n if n >= 1 << 30 => format!("{:.1} Go", n as f64 / (1u64 << 30) as f64),
+        n if n >= 1 << 20 => format!("{:.1} Mo", n as f64 / (1u64 << 20) as f64),
+        n if n >= 1 << 10 => format!("{:.0} Ko", n as f64 / 1024.0),
+        n => format!("{n} o"),
     }
 }
 
@@ -449,131 +483,73 @@ fn show_profile_step(ui: &mut Ui, state: &mut AppState) {
     });
 }
 
+/// Résultat (charte : bannière, puis une carte par fichier signé avec le certificat relu
+/// dans le fichier, actions à droite).
 fn show_done(ui: &mut Ui, state: &mut AppState, signed: usize, skipped: usize) {
+    use rusty_ui::{tokens as tk, ButtonKind, Text};
     let lang = state.lang.clone();
-
-    ui.add_space(12.0);
-
-    // Success headline
-    ui.label(
-        RichText::new(format!(
-            "{} {} {}",
-            lang.get("sign.signed_ok_prefix"),
-            signed,
-            lang.get("sign.signed_ok_suffix")
-        ))
-        .size(18.0)
-        .strong()
-        .color(theme::GREEN_SOFT),
-    );
-
+    let mut title = lang.fmt("sign.done_title", &[("n", &signed.to_string())]);
     if skipped > 0 {
-        ui.add_space(2.0);
-        ui.label(
-            RichText::new(format!("{} {}", skipped, lang.get("sign.skipped")))
-                .color(theme::GRAY)
-                .small(),
-        );
+        title.push_str(&format!(" · {} {}", skipped, lang.get("sign.skipped")));
     }
+    rusty_ui::banner(ui, rusty_ui::Tone::Success, &title, Some(lang.get("sign.done_checked")));
+    if !state.quick_sign_errors.is_empty() {
+        rusty_ui::banner(ui, rusty_ui::Tone::Error, lang.get("sign.errors_title"), Some(&state.quick_sign_errors.join("\n")));
+    }
+    ui.add_space(tk::SPACE_4);
 
-    ui.add_space(12.0);
-
-    // Output location
-    let out_label = match &state.sign_output_dir {
-        None => lang.get("sign.output_same_dir").to_string(),
-        Some(d) => d.to_string_lossy().into_owned(),
-    };
-    ui.horizontal(|ui| {
-        ui.label(rusty_ui::icons::rich(rusty_ui::icons::phosphor::FOLDER_OPEN, 12.0));
-        ui.label(RichText::new(lang.get("sign.output_dir_label")).weak().small());
-        ui.label(RichText::new(&out_label).small().monospace());
+    // Lecture des fichiers signés, une fois (fil séparé : Windows met une seconde).
+    let pairs = state.quick_sign_signed_paths.clone();
+    if state.quick_sign_inspect.is_empty() && state.quick_sign_inspect_rx.is_none() && !pairs.is_empty() {
+        let files: Vec<std::path::PathBuf> = pairs.iter().map(|(target, _)| target.clone()).collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::viewer::inspect(&files));
+        });
+        state.quick_sign_inspect_rx = Some(rx);
+    }
+    egui::ScrollArea::vertical().id_salt("qs_done_scroll").max_height(420.0).show(ui, |ui| {
+        for (target, sig) in &pairs {
+            let name = target.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let dir = target.parent().map(|p| p.display().to_string()).unwrap_or_default();
+            let meta = if target == sig { lang.get("sign.done_authenticode").to_string() } else { format!("{} · {}", lang.get("sign.done_sidecar"), sig.file_name().unwrap_or_default().to_string_lossy()) };
+            rusty_ui::file_card(ui, &name, &meta, &dir, |ui| {
+                use crate::viewer::FileCerts;
+                let id = format!("qs-{}", target.display());
+                match state.quick_sign_inspect.iter().find(|(p, _)| p == target).map(|(_, r)| r) {
+                    None => rusty_ui::working(ui, lang.get("viewer.reading")),
+                    Some(FileCerts::Authenticode { signer: Some(c), timestamp, .. }) => {
+                        crate::ui::viewer_panel::cert_rows(ui, &lang, c, &id);
+                        if timestamp.is_none() {
+                            ui.label(Text::Caption.rich(lang.get("viewer.no_timestamp")).color(tk::WARNING));
+                        }
+                    }
+                    Some(FileCerts::Sidecar { signer: Some(c), .. }) => {
+                        crate::ui::viewer_panel::cert_rows(ui, &lang, c, &id);
+                    }
+                    Some(FileCerts::Error(e)) => rusty_ui::banner(ui, rusty_ui::Tone::Error, lang.get("viewer.error"), Some(e)),
+                    Some(_) => {
+                        ui.label(Text::Caption.rich(lang.get("viewer.nothing")).color(tk::TEXT_MUTED));
+                    }
+                }
+            });
+            ui.add_space(tk::SPACE_2);
+        }
     });
 
-    // Per-file results - grouped by signature type
-    ui.add_space(6.0);
-    let pairs = state.quick_sign_signed_paths.clone();
-    let authenticode: Vec<_> = pairs.iter().filter(|(s, d)| s == d).collect();
-    let sidecar: Vec<_> = pairs.iter().filter(|(s, d)| s != d).collect();
-
-    egui::ScrollArea::vertical()
-        .id_salt("qs_done_scroll")
-        .max_height(160.0)
-        .show(ui, |ui| {
-            if !authenticode.is_empty() {
-                ui.label(RichText::new(lang.get("sign.done_authenticode")).small().weak().strong());
-                for (_, sig) in &authenticode {
-                    ui.horizontal(|ui| {
-                        ui.label(rusty_ui::icons::rich(rusty_ui::icons::phosphor::PENCIL_SIMPLE, 12.0));
-                        ui.label(
-                            RichText::new(sig.file_name().unwrap_or_default().to_string_lossy().as_ref())
-                                .small()
-                                .monospace()
-                                .color(theme::GREEN_SOFT),
-                        );
-                    });
-                }
-                if !sidecar.is_empty() {
-                    ui.add_space(4.0);
-                }
-            }
-            if !sidecar.is_empty() {
-                ui.label(RichText::new(lang.get("sign.done_sidecar")).small().weak().strong());
-                for (_, sig) in &sidecar {
-                    ui.horizontal(|ui| {
-                        ui.label(rusty_ui::icons::rich(rusty_ui::icons::phosphor::FILE_TEXT, 12.0));
-                        ui.label(
-                            RichText::new(sig.file_name().unwrap_or_default().to_string_lossy().as_ref())
-                                .small()
-                                .monospace()
-                                .color(theme::GREEN_SOFT),
-                        );
-                    });
-                }
-            }
-        });
-
-    ui.add_space(20.0);
-    ui.separator();
-    ui.add_space(8.0);
-
-    // Action buttons
-    ui.horizontal(|ui| {
-        if ui
-            .button(RichText::new(format!("{}", lang.get("common.open_app"))).strong())
-            .clicked()
-        {
-            state.quick_sign_mode = false;
-        }
-
-        ui.add_space(8.0);
-
-        // Open containing folder in Explorer
-        if let Some((_, sig)) = state.quick_sign_signed_paths.first() {
-            if let Some(dir) = sig.parent() {
-                let dir = dir.to_path_buf();
-                if ui
-                    .button(RichText::new(lang.get("common.open_folder")))
-                    .clicked()
-                {
-                    // Opens the folder in the system file manager.
-                    #[cfg(target_os = "windows")]
-                    let program = "explorer";
-                    #[cfg(target_os = "macos")]
-                    let program = "open";
-                    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-                    let program = "xdg-open";
-                    crate::proc::command(program).arg(&dir).spawn().ok();
-                }
-            }
-        }
-
-        ui.add_space(8.0);
-
-        if ui
-            .button(RichText::new(lang.get("common.close")))
-            .clicked()
-        {
+    ui.add_space(tk::SPACE_4);
+    // Actions alignées à droite : secondaires puis principale (charte 01).
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if rusty_ui::button(ui, lang.get("common.close"), ButtonKind::Primary).clicked() {
             state.close_requested = true;
+        }
+        if let Some(dir) = pairs.first().and_then(|(t, _)| t.parent()).map(|d| d.to_path_buf()) {
+            if rusty_ui::button(ui, lang.get("common.open_folder"), ButtonKind::Secondary).clicked() {
+                crate::app::open_in_file_manager(&dir);
+            }
+        }
+        if rusty_ui::button(ui, lang.get("common.open_app"), ButtonKind::Secondary).clicked() {
+            state.quick_sign_mode = false;
         }
     });
 }

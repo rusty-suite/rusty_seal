@@ -21,83 +21,94 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     ui.add_space(4.0);
 
     ui.columns(2, |cols| {
-        cols[0].group(|ui| {
-            show_file_selector(ui, state);
-        });
-        cols[1].group(|ui| {
+        show_file_selector(&mut cols[0], state);
+        rusty_ui::card(&mut cols[1], |ui| {
             show_sign_config(ui, state);
         });
     });
 }
 
-fn show_file_selector(ui: &mut Ui, state: &mut AppState) {
-    let lang = state.lang.clone();
-    ui.label(RichText::new(lang.get("sign.files")).strong());
-    ui.add_space(4.0);
+fn add_files(state: &mut AppState, files: Vec<PathBuf>) {
+    for f in files {
+        if f.is_dir() {
+            add_dir(state, &f);
+        } else if !state.sign_files.contains(&f) {
+            state.sign_files.push(f);
+        }
+    }
+}
 
-    ui.horizontal(|ui| {
-        if ui.button(lang.get("sign.add_files")).clicked() {
-            if let Some(files) = rfd::FileDialog::new().pick_files() {
-                for f in files {
-                    if !state.sign_files.contains(&f) {
-                        state.sign_files.push(f);
-                    }
-                }
+fn add_dir(state: &mut AppState, dir: &std::path::Path) {
+    let filter = state.sign_filter.to_lowercase();
+    for entry in WalkDir::new(dir).follow_links(false).into_iter().filter_map(|e| e.ok()).filter(|e| e.file_type().is_file()) {
+        let path = entry.path().to_path_buf();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        if (filter.is_empty() || name.contains(&filter)) && !state.sign_files.contains(&path) {
+            state.sign_files.push(path);
+        }
+    }
+}
+
+/// Fichiers à signer (charte : zone de dépôt, puis liste) : plusieurs fichiers d'un coup par
+/// la fenêtre (Ctrl / Maj + clic), par un dossier, ou glissés depuis l'explorateur.
+fn show_file_selector(ui: &mut Ui, state: &mut AppState) {
+    use rusty_ui::{tokens as tk, ButtonKind, Text};
+    let lang = state.lang.clone();
+    ui.label(Text::Overline.rich(format!("{}  ({})", lang.get("sign.files"), state.sign_files.len())).color(tk::TEXT_SECONDARY));
+    match rusty_ui::drop_zone(ui, 84.0) {
+        rusty_ui::DropResult::Dropped(files) => add_files(state, files),
+        rusty_ui::DropResult::Browse => {
+            if let Some(files) = rfd::FileDialog::new().set_title(lang.get("sign.add_files")).pick_files() {
+                add_files(state, files);
             }
         }
-        if ui.button(lang.get("sign.add_dir")).clicked() {
+        rusty_ui::DropResult::None => {}
+    }
+    ui.add_space(tk::SPACE_2);
+    ui.horizontal_wrapped(|ui| {
+        if rusty_ui::button_icon(ui, rusty_ui::icons::phosphor::FILE_PLUS, lang.get("sign.add_files"), ButtonKind::Secondary).clicked() {
+            if let Some(files) = rfd::FileDialog::new().set_title(lang.get("sign.add_files")).pick_files() {
+                add_files(state, files);
+            }
+        }
+        if rusty_ui::button_icon(ui, rusty_ui::icons::phosphor::FOLDER_OPEN, lang.get("sign.add_dir"), ButtonKind::Secondary).clicked() {
             if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                let filter = state.sign_filter.to_lowercase();
-                for entry in WalkDir::new(&dir)
-                    .follow_links(false)
-                    .into_iter()
-                    .filter_map(|e| e.ok())
-                    .filter(|e| e.file_type().is_file())
-                {
-                    let path = entry.path().to_path_buf();
-                    let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-                    if filter.is_empty() || name.contains(&filter) {
-                        if !state.sign_files.contains(&path) {
-                            state.sign_files.push(path);
-                        }
-                    }
-                }
+                add_dir(state, &dir);
             }
         }
-        if ui.button(lang.get("sign.clear")).clicked() {
+        if !state.sign_files.is_empty() && rusty_ui::button(ui, lang.get("sign.clear"), ButtonKind::Quiet).clicked() {
             state.sign_files.clear();
         }
     });
-
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(lang.get("sign.filter")).weak().small());
-        ui.add(egui::TextEdit::singleline(&mut state.sign_filter)
-            .hint_text("*.exe, *.dll ...")
-            .desired_width(150.0));
+    rusty_ui::setting_row(ui, lang.get("sign.filter"), None, |ui| {
+        rusty_ui::TextField { hint: Some("exe"), width: Some(140.0), ..Default::default() }.show(ui, &mut state.sign_filter);
     });
 
-    ui.add_space(4.0);
-
-    egui::ScrollArea::vertical().id_salt("sign_files_scroll").max_height(220.0).show(ui, |ui| {
-        let mut to_remove: Option<usize> = None;
-        for (i, path) in state.sign_files.iter().enumerate() {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("{}", name)).small());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button(rusty_ui::icons::rich(rusty_ui::icons::phosphor::X, 14.0)).clicked() {
-                        to_remove = Some(i);
-                    }
-                });
+    if !state.sign_files.is_empty() {
+        rusty_ui::card(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("sign_files_scroll").max_height(240.0).show(ui, |ui| {
+                let mut to_remove: Option<usize> = None;
+                for (i, path) in state.sign_files.iter().enumerate() {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    // Ce que recevra le fichier : Authenticode (programme, script) ou .sig.
+                    let kind = if crate::keys::is_authenticode_target(path) { "Authenticode" } else { ".sig" };
+                    ui.horizontal(|ui| {
+                        ui.label(rusty_ui::icons::rich(rusty_ui::icons::FILE, 16.0).color(tk::TEXT_SECONDARY));
+                        ui.label(Text::Body.rich(&name).color(tk::TEXT_PRIMARY)).on_hover_text(path.display().to_string());
+                        ui.label(Text::Caption.rich(kind).color(tk::TEXT_MUTED));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if rusty_ui::icon_button(ui, rusty_ui::icons::CLOSE, lang.get("sign.remove_file")).clicked() {
+                                to_remove = Some(i);
+                            }
+                        });
+                    });
+                }
+                if let Some(i) = to_remove {
+                    state.sign_files.remove(i);
+                }
             });
-        }
-        if let Some(i) = to_remove {
-            state.sign_files.remove(i);
-        }
-    });
-
-    ui.add_space(4.0);
-    ui.label(RichText::new(format!("{} {}", state.sign_files.len(), lang.get("sign.files_count"))).weak().small());
+        });
+    }
 
     show_compat_warning(ui, &state.sign_files, &state.sign_cert_alias.clone(), state);
 }
@@ -105,14 +116,13 @@ fn show_file_selector(ui: &mut Ui, state: &mut AppState) {
 fn show_compat_warning(ui: &mut Ui, files: &[PathBuf], cert_alias: &str, state: &crate::app::AppState) {
     let lang = &state.lang;
 
+    // Programmes : Authenticode avec une clé de signature ; avertissement seulement si
+    // aucune clé n'est configurée (le coffre ne produit que des .sig pour eux).
     let pe_count = files.iter().filter(|p| is_pe_file(p)).count();
     if pe_count > 0 {
         ui.add_space(6.0);
-        ui.label(
-            RichText::new(lang.get("sign.compat_pe_warn"))
-                .small()
-                .color(crate::ui::theme::YELLOW),
-        );
+        let text = if state.keys.profiles.is_empty() { lang.get("sign.compat_pe_warn") } else { lang.get("sign.pe_info") };
+        rusty_ui::banner(ui, rusty_ui::Tone::Info, text, None);
     }
 
     let ps1_count = files.iter()

@@ -669,7 +669,7 @@ pub fn sign_block(ui: &mut Ui, state: &mut AppState, context: BgSignContext) -> 
         ui.add_space(rusty_ui::tokens::SPACE_2);
         let running = state.bg_sign.is_some();
         let unavailable = matches!(state.keys.status.get(&profile.id), Some(Availability::Unavailable { .. })) && !profile.needs_password();
-        ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let can = !running && !state.sign_files.is_empty() && !unavailable && (!profile.needs_password() || !state.keys.password.is_empty());
             if rusty_ui::button_enabled(ui, can, lang.get("keys.btn_sign"), rusty_ui::ButtonKind::Primary).clicked() {
                 start_sign(state, &profile, context);

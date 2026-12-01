@@ -80,47 +80,41 @@ ConvertTo-Json -InputObject $out -Compress
 
 /// Signature d'un lot : Authenticode (avec horodatage si possible) ou octets bruts (`.sig`).
 const SIGN: &str = r#"
+# Deux passes, résultats dans l'ordre des fichiers :
+# 1. PowerShell signe chaque programme ; un fichier ne compte comme signé que si Windows y
+#    relit une signature dont le signataire est le certificat choisi (« UnknownError » ne
+#    le prouve pas : avec une clé sur carte, Set-AuthenticodeSignature échoue souvent sans
+#    rien écrire) ;
+# 2. les programmes restants sont signés par UN SEUL appel à signtool (outil de Microsoft,
+#    compatible avec les cartes) : le PIN n'est demandé qu'une fois pour tout le lot.
+function Embedded($path) { try { return [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($path).GetCertHashString() } catch { return '' } }
+function Signed($path, $c) {
+  if ((Embedded $path) -eq $c.Thumbprint) { return $true }
+  $v = Get-AuthenticodeSignature -LiteralPath $path
+  return ($v.SignerCertificate -and $v.SignerCertificate.Thumbprint -eq $c.Thumbprint)
+}
+function Done($path, $via) {
+  $v = Get-AuthenticodeSignature -LiteralPath $path
+  return @{ path = $path; ok = $true; timestamped = [bool]$v.TimeStamperCertificate; status = [string]$v.Status; via = $via }
+}
 try {
   $c = Get-SigningCert $req
   $k = $null
-  $results = @()
-  foreach ($it in $req.items) {
+  $items = @($req.items)
+  $results = New-Object object[] $items.Count
+  $notes = @{}
+  $pending = @()
+  for ($i = 0; $i -lt $items.Count; $i++) {
+    $it = $items[$i]
     try {
       if ($it.kind -eq 'authenticode') {
-        # Le fichier ne compte comme signé que si Windows y relit une signature dont le
-        # signataire est bien le certificat choisi. « UnknownError » de Set-AuthenticodeSignature
-        # ne le prouve pas : avec une clé sur carte (CNG), il échoue souvent sans rien écrire.
-        $r = $null; $via = 'powershell'; $note = ''
-        # Signature écrite DANS le fichier (pas celle d'un catalogue de Windows, que
-        # Get-AuthenticodeSignature peut renvoyer à la place pour certains programmes).
-        function Embedded($path) { try { return [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($path).GetCertHashString() } catch { return '' } }
-        function Signed($path) {
-          if ((Embedded $path) -eq $c.Thumbprint) { return $true }
-          $v = Get-AuthenticodeSignature -LiteralPath $path
-          return ($v.SignerCertificate -and $v.SignerCertificate.Thumbprint -eq $c.Thumbprint)
-        }
         if ($req.timestamp) {
-          try { $r = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256 -TimestampServer $req.timestamp } catch { $note = $_.Exception.Message }
+          try { $null = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256 -TimestampServer $req.timestamp } catch { $notes[$i] = $_.Exception.Message }
         }
-        if (-not (Signed $it.path)) {
-          try { $r = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256 } catch { $note = $_.Exception.Message }
+        if (-not (Signed $it.path $c)) {
+          try { $r = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256; $notes[$i] = ([string]$r.Status + ' ' + $r.StatusMessage) } catch { $notes[$i] = $_.Exception.Message }
         }
-        # Repli : signtool (outil de Microsoft) sait signer avec les clés des cartes et jetons.
-        if (-not (Signed $it.path) -and $req.signtool) {
-          $a = @('sign', '/fd', 'SHA256')
-          if ($req.source -eq 'store') { $a += @('/sha1', $c.Thumbprint) } else { $a += @('/f', $req.pfx, '/p', [string]$req.password) }
-          if ($req.timestamp) { $a += @('/tr', $req.timestamp, '/td', 'SHA256') }
-          $note = (& $req.signtool @a $it.path 2>&1 | Out-String).Trim()
-          $via = 'signtool'
-        }
-        $v = Get-AuthenticodeSignature -LiteralPath $it.path
-        if (Signed $it.path) {
-          $results += @{ path = $it.path; ok = $true; timestamped = [bool]$v.TimeStamperCertificate; status = [string]$v.Status; via = $via }
-        } else {
-          $why = if ($r) { [string]$r.Status + ' ' + $r.StatusMessage } else { '' }
-          $tool = if ($req.signtool) { '' } else { ' SIGNTOOL_MISSING' }
-          $results += @{ path = $it.path; ok = $false; detail = ('NOT_SIGNED ' + $why + ' ' + $note + $tool).Trim() }
-        }
+        if (Signed $it.path $c) { $results[$i] = Done $it.path 'powershell' } else { $pending += $i }
       } else {
         if (-not $k) { $k = Get-SigningKey $c }
         $bytes = [Convert]::FromBase64String($it.data)
@@ -131,11 +125,28 @@ try {
         } else {
           $sig = $k.SignData($bytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
         }
-        $results += @{ path = $it.path; ok = $true; sig = [Convert]::ToBase64String($sig) }
+        $results[$i] = @{ path = $it.path; ok = $true; sig = [Convert]::ToBase64String($sig) }
       }
-    } catch { $e = Out-Error $_; $results += @{ path = $it.path; ok = $false; detail = ($e.code + ' ' + $e.detail) } }
+    } catch { $e = Out-Error $_; $results[$i] = @{ path = $it.path; ok = $false; detail = ($e.code + ' ' + $e.detail) } }
   }
-  $out = @{ ok = $true; results = $results }
+  # Passe 2 : tous les programmes restants en un seul appel à signtool.
+  $toolOut = ''
+  if ($pending.Count -gt 0 -and $req.signtool) {
+    $a = @('sign', '/fd', 'SHA256')
+    if ($req.source -eq 'store') { $a += @('/sha1', $c.Thumbprint) } else { $a += @('/f', $req.pfx, '/p', [string]$req.password) }
+    if ($req.timestamp) { $a += @('/tr', $req.timestamp, '/td', 'SHA256') }
+    $a += @($pending | ForEach-Object { $items[$_].path })
+    $toolOut = (& $req.signtool @a 2>&1 | Out-String).Trim()
+  }
+  foreach ($i in $pending) {
+    $it = $items[$i]
+    if (Signed $it.path $c) { $results[$i] = Done $it.path 'signtool' }
+    else {
+      $tool = if ($req.signtool) { $toolOut } else { 'SIGNTOOL_MISSING' }
+      $results[$i] = @{ path = $it.path; ok = $false; detail = ('NOT_SIGNED ' + $notes[$i] + ' ' + $tool).Trim() }
+    }
+  }
+  $out = @{ ok = $true; results = @($results) }
 } catch { $out = Out-Error $_ }
 ConvertTo-Json -InputObject $out -Compress -Depth 4
 "#;
