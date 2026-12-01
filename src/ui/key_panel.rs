@@ -87,8 +87,17 @@ impl KeyUi {
         if let Some((id, rx)) = &self.checking {
             match rx.try_recv() {
                 Ok(a) => {
+                    // Certificat introuvable, expiré ou bientôt expiré : la liste du magasin
+                    // sert à proposer le certificat renouvelé (voir `keys::renewal_for`).
+                    let look_for_renewal = match &a {
+                        Availability::Unavailable { reason, .. } => matches!(reason, keys::Reason::NotFound | keys::Reason::Expired | keys::Reason::NoKey),
+                        Availability::Ready { not_after, .. } => expires_soon(not_after),
+                    };
                     self.status.insert(id.clone(), a);
                     self.checking = None;
+                    if look_for_renewal && self.store_rx.is_none() {
+                        self.start_store_list();
+                    }
                 }
                 Err(_) => busy = true,
             }
@@ -109,6 +118,21 @@ impl KeyUi {
         }
         busy
     }
+}
+
+/// Date du jour (ISO) pour comparer aux dates de fin des certificats.
+fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+fn expires_soon(not_after: &str) -> bool {
+    keys::days_left(not_after, today()).is_some_and(|d| d <= keys::EXPIRY_WARNING_DAYS)
+}
+
+/// Certificat renouvelé disponible pour ce profil (liste du magasin déjà lue).
+fn renewal(state: &AppState, profile: &KeyProfile) -> Option<StoreCert> {
+    let today = today().format("%Y-%m-%d").to_string();
+    keys::renewal_for(profile, &state.keys.store, &today).cloned()
 }
 
 fn save(state: &mut AppState) {
@@ -141,6 +165,9 @@ fn status_line(ui: &mut Ui, state: &AppState, profile: &KeyProfile) {
         Some(Availability::Ready { subject, not_after, .. }) => {
             let until = not_after.get(..10).unwrap_or(not_after);
             ui.label(RichText::new(lang.fmt("keys.ready", &[("subject", subject), ("date", until)])).small().color(theme::GREEN));
+            if expires_soon(not_after) {
+                ui.label(RichText::new(lang.fmt("keys.expires_soon", &[("date", until)])).small().color(theme::YELLOW));
+            }
         }
         Some(Availability::Unavailable { reason, detail }) => {
             ui.label(RichText::new(reason_text(lang, *reason, detail)).small().color(theme::RED));
@@ -189,12 +216,30 @@ pub fn manage(ui: &mut Ui, state: &mut AppState) {
                 ui.add_space(22.0);
                 status_line(ui, state, p);
             });
+            // Certificat renouvelé sur la clé : remplacement en un clic.
+            if let Some(new) = renewal(state, p) {
+                ui.horizontal(|ui| {
+                    ui.add_space(22.0);
+                    let until = new.not_after.get(..10).unwrap_or(&new.not_after).to_string();
+                    ui.label(RichText::new(lang.fmt("keys.renewal_found", &[("date", &until)])).small().color(theme::YELLOW));
+                    if ui.small_button(lang.get("keys.btn_use_renewal")).clicked() {
+                        action = Some((i, "renew"));
+                    }
+                });
+            }
             ui.horizontal(|ui| {
                 ui.add_space(22.0);
                 if ui.small_button(lang.get("keys.btn_check")).clicked() {
                     action = Some((i, "check"));
                 }
                 if ui.small_button(lang.get("keys.btn_edit")).clicked() {
+                    action = Some((i, "edit"));
+                }
+                // Changer de certificat : même fenêtre, la liste des certificats de
+                // Windows (clés branchées comprises) s'y recharge.
+                if matches!(p.source, KeySource::WindowsStore { .. })
+                    && ui.small_button(lang.get("keys.btn_change_cert")).on_hover_text(lang.get("keys.change_cert_hint")).clicked()
+                {
                     action = Some((i, "edit"));
                 }
                 if ui.small_button(RichText::new(lang.get("keys.btn_delete")).color(theme::RED)).clicked() {
@@ -215,6 +260,16 @@ pub fn manage(ui: &mut Ui, state: &mut AppState) {
                 state.keys.start_check(&p, &pw);
             }
             Some((i, "edit")) => open_form(state, Some(i)),
+            Some((i, "renew")) => {
+                if let Some(new) = renewal(state, &state.keys.profiles[i].clone()) {
+                    let p = &mut state.keys.profiles[i];
+                    p.source = KeySource::WindowsStore { thumbprint: new.thumbprint.clone() };
+                    p.subject = new.subject.clone();
+                    let p = p.clone();
+                    save(state);
+                    state.keys.start_check(&p, "");
+                }
+            }
             Some((i, "delete")) => {
                 let p = state.keys.profiles.remove(i);
                 state.keys.status.remove(&p.id);
