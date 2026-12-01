@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Mode terminal : `rusty_seal sign --key "<clé>" <fichiers...>` signe tout un lot avec une clé de signature (un seul PIN), relit chaque fichier (signataire, horodatage) et renvoie un code de sortie ; aussi `verify <fichiers...>` et `list-keys`. Options `--no-timestamp` / `--timestamp <url>`, mot de passe PFX par la variable `RUSTY_SEAL_PFX_PASSWORD`.
+- Signature rapide : après la signature, une carte par fichier avec le certificat relu dans le fichier (titulaire, émetteur, validité, type de clé, empreinte, horodatage).
+
+### Modifié
+- Signature rapide refaite selon la page type « Une tâche » de la charte : cartes de fichiers, réglages, actions alignées à droite, bannière de résultat (plus de style « notification »).
+- Onglet Signer : zone de dépôt de la charte, plusieurs fichiers d'un coup (fenêtre, dossier ou glisser-déposer), liste indiquant pour chaque fichier la signature qu'il recevra (Authenticode ou .sig) ; le message sur les programmes n'apparaît plus comme une erreur quand une clé de signature est configurée.
+
 ## [0.9.0] - 2026-12-01
 
 ### Ajouté
