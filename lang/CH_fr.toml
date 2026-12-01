@@ -28,6 +28,10 @@ cancel = "Annuler"
 save = "Enregistrer"
 
 [vault]
+browse = "Choisir le dossier..."
+open_folder = "Ouvrir le dossier dans l'explorateur"
+create_here = "Créer dans ce dossier"
+location_help = "Le coffre est créé dans ce dossier (modifiable ici ou dans les paramètres) ; « Créer un nouveau coffre » permet aussi de choisir un autre endroit."
 title              = "Coffre-fort"
 locked             = "Coffre verrouillé"
 unlocked           = "Coffre déverrouillé"
@@ -99,6 +103,10 @@ minutes_suffix = " min"
 export_filter = "Export de coffre-fort"
 
 [cert]
+import_filter = "Certificats (PEM, DER, CER, CRT)"
+issued = "Date de délivrance"
+expiry_date = "Date d'expiration"
+date_invalid = "Date à écrire au format AAAA-MM-JJ."
 title          = "Certificats"
 list           = "Magasin de certificats"
 none           = "Aucun certificat"
@@ -208,6 +216,9 @@ failed_title = "Échec de la signature :"
 with_errors = "{msg} - {n} erreur(s)"
 
 [settings]
+vaults_title = "Coffres"
+vault_dir_help = "Dossier où les nouveaux coffres sont créés par défaut."
+vault_dir_reset = "Dossier d'origine"
 title                       = "Paramètres"
 sign_output                 = "Sortie des signatures"
 sign_output_mode            = "Emplacement de sortie"
@@ -223,6 +234,8 @@ context_menu_label = "Signer avec Rusty Seal"
 
 
 [keys]
+certum_help = "Clé Certum : branchez la carte et ouvrez proCertum CardManager, ou connectez-vous à SimplySign Desktop ; le certificat apparaît alors dans cette liste."
+certum_found = "{n} certificat(s) Certum trouvé(s) : horodatage Certum proposé automatiquement."
 btn_change_cert = "Changer de certificat"
 btn_use_renewal = "Utiliser le nouveau certificat"
 change_cert_hint = "Choisir un autre certificat de Windows (clés matérielles, cartes à puce et services de signature en ligne qui installent une carte virtuelle y apparaissent)."

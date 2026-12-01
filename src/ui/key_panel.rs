@@ -340,14 +340,23 @@ pub fn form_window(ctx: &egui::Context, state: &mut AppState) {
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
                             let current = if form.subject.is_empty() { lang.get("keys.choose_cert").to_string() } else { form.subject.clone() };
+                            // Certificats Certum (carte, SimplySign) en tête de liste.
+                            let mut sorted: Vec<&keys::StoreCert> = store.iter().collect();
+                            sorted.sort_by_key(|c| !keys::is_certum(&c.issuer));
                             egui::ComboBox::from_id_salt("key_store_combo").selected_text(current).width(320.0).show_ui(ui, |ui| {
-                                for c in &store {
+                                for c in sorted {
                                     let until = c.not_after.get(..10).unwrap_or(&c.not_after);
                                     let mark = if c.code_signing { lang.get("keys.code_signing") } else { "" };
-                                    let label = format!("{}  —  {}  ({until}) {mark}", c.subject, c.issuer);
+                                    let alg = if c.algorithm.is_empty() { String::new() } else { format!("  [{}]", c.algorithm) };
+                                    let label = format!("{}  —  {}  ({until}){alg} {mark}", c.subject, c.issuer);
+                                    let label = if keys::is_certum(&c.issuer) { format!("{label}  · Certum") } else { label };
                                     if ui.selectable_label(form.thumbprint == c.thumbprint, label).clicked() {
                                         form.thumbprint = c.thumbprint.clone();
                                         form.subject = c.subject.clone();
+                                        // Certum : son serveur d'horodatage, si l'actuel est celui par défaut.
+                                        if keys::is_certum(&c.issuer) && (form.timestamp_url.trim().is_empty() || form.timestamp_url == keys::DEFAULT_TIMESTAMP) {
+                                            form.timestamp_url = keys::CERTUM_TIMESTAMP.into();
+                                        }
                                         if form.name.trim().is_empty() {
                                             form.name = c.subject.trim_start_matches("CN=").split(',').next().unwrap_or("").to_string();
                                         }
@@ -369,6 +378,11 @@ pub fn form_window(ctx: &egui::Context, state: &mut AppState) {
                             ui.label(RichText::new(lang.get("keys.store_empty")).small().weak());
                         }
                         ui.label(RichText::new(lang.get("keys.store_help")).small().weak());
+                        // Aide Certum : la carte ou SimplySign doivent être actifs pour que le
+                        // certificat apparaisse dans Windows.
+                        let certum = store.iter().filter(|c| keys::is_certum(&c.issuer)).count();
+                        let text = if certum > 0 { lang.fmt("keys.certum_found", &[("n", &certum.to_string())]) } else { lang.get("keys.certum_help").to_string() };
+                        ui.label(RichText::new(text).small().color(if certum > 0 { theme::GREEN } else { theme::GRAY }));
                     });
                     ui.end_row();
                 } else {
@@ -389,7 +403,8 @@ pub fn form_window(ctx: &egui::Context, state: &mut AppState) {
                     });
                     ui.end_row();
                     ui.label(lang.get("keys.password"));
-                    ui.add(egui::TextEdit::singleline(&mut *form.test_password).password(true).desired_width(200.0).hint_text(lang.get("keys.password_test_hint")));
+                    let hint = lang.get("keys.password_test_hint").to_string();
+                    crate::ui::password_input(ui, &mut form.test_password, 200.0, Some(&hint));
                     ui.end_row();
                 }
                 ui.label(lang.get("keys.timestamp"));
@@ -519,7 +534,7 @@ pub fn sign_block(ui: &mut Ui, state: &mut AppState, context: BgSignContext) -> 
         if profile.needs_password() {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(lang.get("keys.password")).small());
-                ui.add(egui::TextEdit::singleline(&mut *state.keys.password).password(true).desired_width(200.0));
+                crate::ui::password_input(ui, &mut state.keys.password, 200.0, None);
             });
         } else {
             ui.label(RichText::new(lang.get("keys.pin_note")).small().weak());

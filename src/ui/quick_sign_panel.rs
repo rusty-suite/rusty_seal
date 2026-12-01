@@ -159,12 +159,8 @@ fn show_unlock_step(ui: &mut Ui, state: &mut AppState) {
 
         ui.horizontal(|ui| {
             ui.label(RichText::new(lang.get("vault.password")).small());
-            let resp = ui.add(
-                egui::TextEdit::singleline(&mut state.pw_input)
-                    .password(true)
-                    .desired_width(280.0)
-                    .hint_text(lang.get("vault.password")),
-            );
+            let hint = lang.get("vault.password").to_string();
+            let resp = crate::ui::password_input(ui, &mut state.pw_input, 280.0, Some(&hint));
             // Allow Enter key to unlock
             let enter_pressed = resp.lost_focus()
                 && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -670,7 +666,7 @@ pub fn show_compat_block(ui: &mut Ui, state: &mut AppState, lang: &crate::i18n::
                                 org: String::new(),
                                 country: "US".into(),
                                 email: String::new(),
-                                valid_days: 365,
+                                ..crate::app::NewCertForm::default()
                             };
                             state.quick_sign_show_create_cert = true;
                         } else {
@@ -681,7 +677,7 @@ pub fn show_compat_block(ui: &mut Ui, state: &mut AppState, lang: &crate::i18n::
                                 org: String::new(),
                                 country: "US".into(),
                                 email: String::new(),
-                                valid_days: 365,
+                                ..crate::app::NewCertForm::default()
                             };
                             state.pending_tab_switch = Some(crate::app::Tab::Certificates);
                         }
@@ -788,12 +784,8 @@ fn show_inline_cert_create(ui: &mut Ui, state: &mut AppState) {
     );
     ui.add_space(8.0);
 
-    let algo_options = [
-        KeyAlgorithm::Rsa2048,
-        KeyAlgorithm::Rsa4096,
-        KeyAlgorithm::EcdsaP256,
-        KeyAlgorithm::EcdsaP384,
-    ];
+    // Authenticode (Windows) refuse Ed25519 : tous les autres types sont proposés.
+    let algo_options: Vec<KeyAlgorithm> = KeyAlgorithm::ALL.into_iter().filter(|a| *a != KeyAlgorithm::Ed25519).collect();
 
     if state.new_cert.algorithm == KeyAlgorithm::Ed25519 {
         state.new_cert.algorithm = KeyAlgorithm::Rsa2048;
@@ -830,9 +822,7 @@ fn show_inline_cert_create(ui: &mut Ui, state: &mut AppState) {
                 });
             ui.end_row();
 
-            ui.label(RichText::new(lang.get("cert.valid_days")).small());
-            ui.add(egui::DragValue::new(&mut state.new_cert.valid_days).range(1..=3650));
-            ui.end_row();
+            crate::ui::validity_rows(ui, &lang, &mut state.new_cert);
         });
 
     ui.add_space(8.0);
@@ -861,8 +851,9 @@ fn show_inline_cert_create(ui: &mut Ui, state: &mut AppState) {
                     country: state.new_cert.country.clone(),
                     email: state.new_cert.email.clone(),
                     valid_days: state.new_cert.valid_days,
+                    not_before: state.new_cert.not_before(),
                 };
-                let is_rsa = matches!(state.new_cert.algorithm, KeyAlgorithm::Rsa2048 | KeyAlgorithm::Rsa4096);
+                let is_rsa = state.new_cert.algorithm.is_rsa();
                 if is_rsa {
                     let (tx, rx) = std::sync::mpsc::channel();
                     let label = format!("{} {}...", lang.get("cert.btn_create"), state.new_cert.algorithm);

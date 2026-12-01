@@ -28,6 +28,10 @@ cancel = "Abbrechen"
 save = "Speichern"
 
 [vault]
+browse = "Ordner wählen..."
+open_folder = "Ordner im Dateimanager öffnen"
+create_here = "In diesem Ordner erstellen"
+location_help = "Der Tresor wird in diesem Ordner erstellt (hier oder in den Einstellungen änderbar); « Neuen Tresor erstellen » erlaubt auch einen anderen Ort."
 title              = "Tresor"
 locked             = "Tresor gesperrt"
 unlocked           = "Tresor entsperrt"
@@ -99,6 +103,10 @@ minutes_suffix = " Min."
 export_filter = "Tresor-Export"
 
 [cert]
+import_filter = "Zertifikate (PEM, DER, CER, CRT)"
+issued = "Ausstellungsdatum"
+expiry_date = "Ablaufdatum"
+date_invalid = "Datum im Format JJJJ-MM-TT schreiben."
 title          = "Zertifikate"
 list           = "Zertifikatsspeicher"
 none           = "Noch keine Zertifikate"
@@ -208,6 +216,9 @@ failed_title = "Signierung fehlgeschlagen:"
 with_errors = "{msg} - {n} Fehler"
 
 [settings]
+vaults_title = "Tresore"
+vault_dir_help = "Ordner, in dem neue Tresore standardmäßig erstellt werden."
+vault_dir_reset = "Ursprünglicher Ordner"
 title                       = "Einstellungen"
 sign_output                 = "Signaturausgabe"
 sign_output_mode            = "Ausgabeort"
@@ -223,6 +234,8 @@ context_menu_label = "Mit Rusty Seal signieren"
 
 
 [keys]
+certum_help = "Certum-Schlüssel: Karte einstecken und proCertum CardManager öffnen oder bei SimplySign Desktop anmelden; das Zertifikat erscheint dann in dieser Liste."
+certum_found = "{n} Certum-Zertifikat(e) gefunden: Certum-Zeitstempel automatisch vorgeschlagen."
 btn_change_cert = "Zertifikat wechseln"
 btn_use_renewal = "Neues Zertifikat verwenden"
 change_cert_hint = "Anderes Zertifikat aus Windows wählen (Hardware-Schlüssel, Smartcards und Online-Signaturdienste mit virtueller Karte erscheinen dort)."

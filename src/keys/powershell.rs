@@ -51,7 +51,14 @@ $out = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.HasPrivateKey } 
       foreach ($o in $x.EnhancedKeyUsages) { if ($o.Value -eq '1.3.6.1.5.5.7.3.3') { $cs = $true } }
     }
   }
-  @{ thumbprint = $_.Thumbprint; subject = $_.Subject; issuer = $_.Issuer; not_after = $_.NotAfter.ToUniversalTime().ToString('o'); code_signing = $cs }
+  $alg = ''
+  try {
+    $oid = $_.PublicKey.Oid.Value
+    if ($oid -eq '1.2.840.113549.1.1.1') { $alg = 'RSA ' + $_.PublicKey.Key.KeySize }
+    elseif ($oid -eq '1.2.840.10045.2.1') { $e = [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPublicKey($_); $alg = 'ECDSA P-' + $e.KeySize }
+    else { $alg = $_.PublicKey.Oid.FriendlyName }
+  } catch {}
+  @{ thumbprint = $_.Thumbprint; subject = $_.Subject; issuer = $_.Issuer; not_after = $_.NotAfter.ToUniversalTime().ToString('o'); code_signing = $cs; algorithm = $alg }
 })
 ConvertTo-Json -InputObject $out -Compress -Depth 3
 "#;

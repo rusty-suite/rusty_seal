@@ -28,6 +28,10 @@ cancel = "Annulla"
 save = "Salva"
 
 [vault]
+browse = "Scegli la cartella..."
+open_folder = "Apri la cartella nel gestore file"
+create_here = "Crea in questa cartella"
+location_help = "La cassaforte viene creata in questa cartella (modificabile qui o nelle impostazioni); « Crea una nuova cassaforte » permette anche di scegliere un altro posto."
 title              = "Cassaforte"
 locked             = "Cassaforte bloccata"
 unlocked           = "Cassaforte sbloccata"
@@ -99,6 +103,10 @@ minutes_suffix = " min"
 export_filter = "Esportazione cassaforte"
 
 [cert]
+import_filter = "Certificati (PEM, DER, CER, CRT)"
+issued = "Data di rilascio"
+expiry_date = "Data di scadenza"
+date_invalid = "Scrivere le date nel formato AAAA-MM-GG."
 title          = "Certificati"
 list           = "Archivio certificati"
 none           = "Nessun certificato"
@@ -208,6 +216,9 @@ failed_title = "Firma non riuscita:"
 with_errors = "{msg} - {n} errore/i"
 
 [settings]
+vaults_title = "Casseforti"
+vault_dir_help = "Cartella in cui le nuove casseforti vengono create per impostazione predefinita."
+vault_dir_reset = "Cartella originale"
 title                       = "Impostazioni"
 sign_output                 = "Output firme"
 sign_output_mode            = "Posizione output"
@@ -223,6 +234,8 @@ context_menu_label = "Firma con Rusty Seal"
 
 
 [keys]
+certum_help = "Chiave Certum: inserite la carta e aprite proCertum CardManager, o accedete a SimplySign Desktop; il certificato appare allora in questo elenco."
+certum_found = "{n} certificato/i Certum trovato/i: marcatura temporale Certum proposta automaticamente."
 btn_change_cert = "Cambia certificato"
 btn_use_renewal = "Usa il nuovo certificato"
 change_cert_hint = "Scegliere un altro certificato di Windows (chiavi hardware, smart card e servizi di firma online che installano una carta virtuale vi compaiono)."

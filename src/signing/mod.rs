@@ -154,7 +154,7 @@ fn do_sign(message: &[u8], cert: &CertEntry) -> Result<Vec<u8>> {
                 .map_err(|e| AppError::Signing(format!("ECDSA sign: {:?}", e)))?;
             Ok(sig.as_ref().to_vec())
         }
-        KeyAlgorithm::Rsa2048 | KeyAlgorithm::Rsa4096 => {
+        KeyAlgorithm::Rsa2048 | KeyAlgorithm::Rsa3072 | KeyAlgorithm::Rsa4096 | KeyAlgorithm::Rsa8192 => {
             let kp = signature::RsaKeyPair::from_pkcs8(&key_der)
                 .map_err(|e| AppError::Signing(format!("RSA key: {:?}", e)))?;
             let mut sig_buf = vec![0u8; kp.public().modulus_len()];
@@ -392,7 +392,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("programme.bin");
         std::fs::write(&file, b"contenu a signer").unwrap();
-        for algorithm in [KeyAlgorithm::Ed25519, KeyAlgorithm::EcdsaP256, KeyAlgorithm::EcdsaP384, KeyAlgorithm::Rsa2048] {
+        for algorithm in [KeyAlgorithm::Ed25519, KeyAlgorithm::EcdsaP256, KeyAlgorithm::EcdsaP384, KeyAlgorithm::Rsa2048, KeyAlgorithm::Rsa3072] {
             let cert = CertBuilder { alias: format!("{algorithm}"), algorithm: algorithm.clone(), common_name: "Test".into(), ..Default::default() }.build().unwrap();
             let sig = sign_file(&file, &cert, SigningMetadata::default()).unwrap();
             let sig_path = sig_path_for(&file);

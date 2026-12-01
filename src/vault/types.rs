@@ -11,6 +11,38 @@ pub enum KeyAlgorithm {
     EcdsaP384,
     Rsa2048,
     Rsa4096,
+    /// Taille des jetons matériels récents (Certum, SafeNet…) et minimum conseillé après 2030.
+    Rsa3072,
+    /// Très longue durée ; génération lente (plusieurs dizaines de secondes).
+    Rsa8192,
+}
+
+impl KeyAlgorithm {
+    /// Tous les types proposés à la création, du plus courant au plus spécialisé.
+    /// (ECDSA P-521, Ed448 : non pris en charge par le moteur de signature `ring`.)
+    pub const ALL: [KeyAlgorithm; 7] = [
+        KeyAlgorithm::Rsa3072,
+        KeyAlgorithm::Rsa2048,
+        KeyAlgorithm::Rsa4096,
+        KeyAlgorithm::Rsa8192,
+        KeyAlgorithm::EcdsaP256,
+        KeyAlgorithm::EcdsaP384,
+        KeyAlgorithm::Ed25519,
+    ];
+
+    pub fn is_rsa(&self) -> bool {
+        matches!(self, Self::Rsa2048 | Self::Rsa3072 | Self::Rsa4096 | Self::Rsa8192)
+    }
+
+    pub fn rsa_bits(&self) -> Option<usize> {
+        match self {
+            Self::Rsa2048 => Some(2048),
+            Self::Rsa3072 => Some(3072),
+            Self::Rsa4096 => Some(4096),
+            Self::Rsa8192 => Some(8192),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Display for KeyAlgorithm {
@@ -21,6 +53,8 @@ impl std::fmt::Display for KeyAlgorithm {
             Self::EcdsaP384 => write!(f, "ECDSA P-384"),
             Self::Rsa2048 => write!(f, "RSA 2048"),
             Self::Rsa4096 => write!(f, "RSA 4096"),
+            Self::Rsa3072 => write!(f, "RSA 3072"),
+            Self::Rsa8192 => write!(f, "RSA 8192"),
         }
     }
 }
