@@ -8,6 +8,10 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Modifié
+- Signature rapide, page de résultat : la liste des fichiers signés et de leurs certificats occupe toute la hauteur de la fenêtre (la page défile) au lieu d'une petite zone ; les boutons (Fermer, Ouvrir le dossier, Ouvrir l'application) sont juste sous la bannière, toujours visibles.
+- Signature rapide, liste des fichiers à signer : toutes les lignes visibles, sans petite zone qui défile.
+
 ## [0.10.2] - 2026-12-01
 
 ### Corrigé
