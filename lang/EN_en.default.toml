@@ -30,6 +30,10 @@ cancel = "Cancel"
 save = "Save"
 
 [vault]
+browse = "Choose the folder..."
+open_folder = "Open the folder in the file manager"
+create_here = "Create in this folder"
+location_help = "The vault is created in this folder (changeable here or in the settings); « Create a new vault » also lets you pick another place."
 title = "Vault"
 locked = "Vault locked"
 unlocked = "Vault unlocked"
@@ -101,6 +105,19 @@ minutes_suffix = " min"
 export_filter = "Vault export"
 
 [cert]
+origin = "Origin"
+origin_help = "Where the certificate comes from: created by Rusty Seal, or imported from a PEM (text) or DER (binary) file."
+origin_created = "Created"
+origin_pem = "PEM"
+origin_der = "DER"
+origin_unknown = "-"
+rename = "Rename"
+renamed_ok = "Certificate renamed."
+imported_renamed = "Certificate imported as « {name} » (name already in use)."
+import_filter = "Certificates (PEM, DER, CER, CRT)"
+issued = "Issue date"
+expiry_date = "Expiry date"
+date_invalid = "Write dates as YYYY-MM-DD."
 title = "Certificates"
 list = "Certificate store"
 none = "No certificates yet"
@@ -210,6 +227,9 @@ failed_title = "Signing failed:"
 with_errors = "{msg} - {n} error(s)"
 
 [settings]
+vaults_title = "Vaults"
+vault_dir_help = "Folder where new vaults are created by default."
+vault_dir_reset = "Original folder"
 title = "Settings"
 sign_output = "Signature output"
 sign_output_mode = "Output location"
@@ -225,6 +245,8 @@ context_menu_label = "Sign with Rusty Seal"
 
 
 [keys]
+certum_help = "Certum key: plug in the card and open proCertum CardManager, or sign in to SimplySign Desktop; the certificate then appears in this list."
+certum_found = "{n} Certum certificate(s) found: Certum timestamping suggested automatically."
 btn_change_cert = "Change certificate"
 btn_use_renewal = "Use the new certificate"
 change_cert_hint = "Choose another certificate from Windows (hardware keys, smart cards and cloud signing services that install a virtual card appear there)."
@@ -331,6 +353,8 @@ custom_key = "key"
 custom_value = "value"
 
 [errors]
+cert_name_empty = "The certificate name cannot be empty."
+cert_name_taken = "A certificate already has this name."
 io = "IO error"
 vault = "Vault error"
 crypto = "Cryptography error"

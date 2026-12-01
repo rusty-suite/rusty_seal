@@ -167,6 +167,54 @@ impl Vault {
         self.save_internal()
     }
 
+    /// Nom libre à partir de `base` : `base`, puis `base (2)`, `base (3)`… Un certificat
+    /// importé sous un nom déjà pris ne remplace jamais l'existant.
+    pub fn unique_alias(&self, base: &str) -> Result<String> {
+        let certs = &self.data()?.certificates;
+        let base = if base.trim().is_empty() { "certificat" } else { base.trim() };
+        if !certs.contains_key(base) {
+            return Ok(base.to_string());
+        }
+        Ok((2..).map(|i| format!("{base} ({i})")).find(|n| !certs.contains_key(n)).unwrap_or_else(|| base.to_string()))
+    }
+
+    /// Ajoute sous un nom libre (voir `unique_alias`) ; renvoie le nom retenu.
+    pub fn add_certificate_unique(&mut self, mut entry: CertEntry) -> Result<String> {
+        entry.alias = self.unique_alias(&entry.alias)?;
+        let alias = entry.alias.clone();
+        self.add_certificate(entry)?;
+        Ok(alias)
+    }
+
+    /// Renomme un certificat ; les profils qui l'utilisent suivent le nouveau nom.
+    pub fn rename_certificate(&mut self, old: &str, new: &str) -> Result<()> {
+        let new = new.trim();
+        if new.is_empty() {
+            return Err(AppError::Vault("errors.cert_name_empty".into()));
+        }
+        if new == old {
+            return Ok(());
+        }
+        let data = self.data_mut()?;
+        if data.certificates.contains_key(new) {
+            return Err(AppError::Vault("errors.cert_name_taken".into()));
+        }
+        let Some(mut entry) = data.certificates.remove(old) else {
+            return Err(AppError::Vault("errors.cert_not_found".into()));
+        };
+        entry.alias = new.to_string();
+        data.certificates.insert(new.to_string(), entry);
+        for p in data.profiles.values_mut() {
+            if p.cert_alias == old {
+                p.cert_alias = new.to_string();
+            }
+            for a in p.cert_aliases.iter_mut().filter(|a| a.as_str() == old) {
+                *a = new.to_string();
+            }
+        }
+        self.save_internal()
+    }
+
     pub fn remove_certificate(&mut self, alias: &str) -> Result<()> {
         self.data_mut()?.certificates.remove(alias);
         self.save_internal()
@@ -376,6 +424,24 @@ fn munlock_bytes(ptr: *const u8, len: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_names_never_overwrite_and_renaming_follows_profiles() {
+        let d = tempfile::tempdir().unwrap();
+        let mut v = Vault::new(d.path().join("r.rsvc"));
+        v.create("motdepasse-solide", None).unwrap();
+        let mk = |alias: &str| crate::cert::CertBuilder { alias: alias.into(), algorithm: crate::vault::types::KeyAlgorithm::EcdsaP256, common_name: "Essai".into(), ..Default::default() }.build().unwrap();
+        assert_eq!(v.add_certificate_unique(mk("DRE")).unwrap(), "DRE");
+        assert_eq!(v.add_certificate_unique(mk("DRE")).unwrap(), "DRE (2)");
+        assert_eq!(v.certificates().unwrap().len(), 2, "le premier n'est pas remplacé");
+        v.add_profile(Profile { id: "p".into(), name: "P".into(), cert_alias: "DRE".into(), cert_aliases: vec!["DRE".into()], default_metadata: Default::default() }).unwrap();
+        v.rename_certificate("DRE", "DRE société").unwrap();
+        let p = v.profiles().unwrap()[0].clone();
+        assert_eq!(p.cert_alias, "DRE société");
+        assert_eq!(p.cert_aliases, vec!["DRE société".to_string()]);
+        assert!(v.rename_certificate("DRE société", "DRE (2)").is_err(), "nom déjà pris");
+        assert!(v.rename_certificate("DRE société", "  ").is_err());
+    }
 
     /// Écrit un coffre tel que les versions précédentes le produisaient : charge utile JSON
     /// sans les champs ajoutés plus tard (`cert_aliases`, `subject_email`).
