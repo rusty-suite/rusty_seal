@@ -51,6 +51,8 @@ pub struct KeyUi {
     /// Profils pour lesquels le logiciel de la clé a déjà été ouvert automatiquement
     /// (une seule fois par session : ensuite, bouton).
     auto_opened: std::collections::HashSet<String>,
+    /// Profils modifiés par une vérification (sujet relu dans Windows) : à enregistrer.
+    pub dirty: bool,
 }
 
 impl KeyUi {
@@ -117,6 +119,16 @@ impl KeyUi {
                         Availability::Unavailable { reason, .. } => matches!(reason, keys::Reason::NotFound | keys::Reason::Expired | keys::Reason::NoKey),
                         Availability::Ready { not_after, .. } => expires_soon(not_after),
                     };
+                    // Sujet enregistré abîmé par une ancienne version (accents « B□nziger ») :
+                    // remplacé par celui que Windows vient de relire.
+                    if let Availability::Ready { subject, .. } = &a {
+                        if let Some(p) = self.profiles.iter_mut().find(|p| &p.id == id) {
+                            if !subject.is_empty() && &p.subject != subject {
+                                p.subject = subject.clone();
+                                self.dirty = true;
+                            }
+                        }
+                    }
                     self.status.insert(id.clone(), a);
                     self.checking = None;
                     if look_for_renewal && self.store_rx.is_none() {

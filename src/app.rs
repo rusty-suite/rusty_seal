@@ -752,6 +752,11 @@ impl eframe::App for RustySealApp {
             }
         }
         // Vérifications de clés et liste du magasin Windows (fils séparés).
+        if std::mem::take(&mut self.state.keys.dirty) {
+            if let Err(e) = crate::keys::save(&self.state.workdir, &self.state.keys.profiles) {
+                log::warn!("profils de clé : {e}");
+            }
+        }
         if self.state.keys.poll() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
