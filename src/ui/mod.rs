@@ -8,6 +8,7 @@ pub mod sign_panel;
 pub mod theme;
 pub mod vault_panel;
 pub mod verify_panel;
+pub mod viewer_panel;
 
 /// Champ de mot de passe de la charte : œil à droite qui affiche le texte tant qu'on le
 /// maintient (clignement de 140 ms, bordure orange), largeur fixe comme les autres champs.

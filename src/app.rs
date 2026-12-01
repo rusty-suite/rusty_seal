@@ -140,6 +140,8 @@ pub enum Tab {
     Profiles,
     Sign,
     Verify,
+    /// Lecteur de certificats (un ou plusieurs fichiers).
+    Viewer,
     Audit,
 }
 
@@ -192,6 +194,10 @@ pub struct AppState {
 
     // Verify UI
     pub verify_binary: Option<PathBuf>,
+    /// Lecteur de certificats : fichiers lus, résultats, lecture en cours.
+    pub viewer_files: Vec<PathBuf>,
+    pub viewer_results: Vec<(PathBuf, crate::viewer::FileCerts)>,
+    pub viewer_rx: Option<std::sync::mpsc::Receiver<Vec<(PathBuf, crate::viewer::FileCerts)>>>,
     pub verify_sig: Option<PathBuf>,
     pub verify_result: Option<VerifyResult>,
 
@@ -286,6 +292,9 @@ impl AppState {
             sign_cert_alias: String::new(),
             sign_meta: SigningMetadata::default(),
             verify_binary: None,
+            viewer_files: Vec::new(),
+            viewer_results: Vec::new(),
+            viewer_rx: None,
             verify_sig: None,
             verify_result: None,
             audit_filter: String::new(),
@@ -420,7 +429,7 @@ pub struct Settings {
 }
 
 /// Sections du menu latéral (Paramètres est le rouage de la barre d'outils, charte 01).
-const SECTIONS: [Tab; 6] = [Tab::Vault, Tab::Certificates, Tab::Profiles, Tab::Sign, Tab::Verify, Tab::Audit];
+const SECTIONS: [Tab; 7] = [Tab::Vault, Tab::Certificates, Tab::Profiles, Tab::Sign, Tab::Verify, Tab::Viewer, Tab::Audit];
 
 fn section_icon(tab: Tab) -> &'static str {
     match tab {
@@ -429,6 +438,7 @@ fn section_icon(tab: Tab) -> &'static str {
         Tab::Profiles => ui::icons::FOLDER,
         Tab::Sign => ui::icons::CHECK,
         Tab::Verify => ui::icons::SEARCH,
+        Tab::Viewer => ui::icons::phosphor::CERTIFICATE,
         Tab::Audit => ui::icons::LOG,
     }
 }
@@ -440,6 +450,7 @@ fn section_key(tab: Tab) -> &'static str {
         Tab::Profiles => "tab.profiles",
         Tab::Sign => "tab.sign",
         Tab::Verify => "tab.verify",
+        Tab::Viewer => "tab.viewer",
         Tab::Audit => "tab.audit",
     }
 }
@@ -791,6 +802,7 @@ impl eframe::App for RustySealApp {
                     Tab::Profiles => crate::ui::profile_panel::show(ui, &mut self.state),
                     Tab::Sign => crate::ui::sign_panel::show(ui, &mut self.state),
                     Tab::Verify => crate::ui::verify_panel::show(ui, &mut self.state),
+                    Tab::Viewer => crate::ui::viewer_panel::show(ui, &mut self.state),
                     Tab::Audit => crate::ui::audit_panel::show(ui, &mut self.state),
                 }
             });
