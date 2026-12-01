@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.9.0] - 2026-12-01
+
 ### Ajouté
 - Lecteur de certificats (nouvelle section) : un ou plusieurs fichiers choisis ou glissés ; pour chacun, état de la signature Authenticode selon Windows, signataire et horodatage, signature `.sig` vérifiée, ou certificats d'un fichier .cer / .crt / .pem / .der (titulaire, émetteur, validité, type de clé, empreinte SHA-256).
 - Clé verrouillée ou introuvable : bouton pour ouvrir son logiciel (proCertum CardManager, SimplySign Desktop, SafeNet), puis nouvelle vérification automatique pendant une minute.
