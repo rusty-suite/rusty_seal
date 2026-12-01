@@ -48,6 +48,9 @@ pub struct KeyUi {
     /// la clé ouvert : la carte ou SimplySign se déverrouille pendant ce temps).
     recheck: Option<(String, std::time::Instant)>,
     last_recheck: Option<std::time::Instant>,
+    /// Profils pour lesquels le logiciel de la clé a déjà été ouvert automatiquement
+    /// (une seule fois par session : ensuite, bouton).
+    auto_opened: std::collections::HashSet<String>,
 }
 
 impl KeyUi {
@@ -237,24 +240,39 @@ fn status_line(ui: &mut Ui, state: &AppState, profile: &KeyProfile) {
     }
 }
 
-/// Clé introuvable ou verrouillée : bouton pour ouvrir le logiciel de la clé (CardManager,
-/// SimplySign…), puis nouvelle vérification automatique pendant une minute.
+/// Ouvre le logiciel de la clé, puis revérifie la clé toutes les 3 s pendant une minute.
+fn open_software(state: &mut AppState, profile: &KeyProfile, name: &str, exe: &std::path::Path) {
+    match crate::proc::command(exe).spawn() {
+        Ok(_) => {
+            log::info!("{name} ouvert pour déverrouiller la clé « {} »", profile.name);
+            state.keys.recheck = Some((profile.id.clone(), std::time::Instant::now() + std::time::Duration::from_secs(60)));
+            state.keys.last_recheck = Some(std::time::Instant::now());
+        }
+        Err(e) => state.status_msg = Some((format!("{name} : {e}"), theme::RED)),
+    }
+}
+
+/// Clé introuvable ou verrouillée : le logiciel de la clé (CardManager, SimplySign…) est
+/// ouvert automatiquement une fois (Certum en premier), puis reste proposé en bouton ;
+/// la clé est revérifiée pendant une minute.
 fn unlock_helpers(ui: &mut Ui, state: &mut AppState, profile: &KeyProfile) {
     let locked = matches!(state.keys.status.get(&profile.id), Some(Availability::Unavailable { reason: keys::Reason::NotFound | keys::Reason::NoKey, .. }));
     if !locked {
         return;
     }
     let lang = state.lang.clone();
+    let software = keys::key_software();
+    if !state.keys.auto_opened.contains(&profile.id) && state.bg_sign.is_none() {
+        state.keys.auto_opened.insert(profile.id.clone());
+        if let Some((name, exe)) = software.first() {
+            open_software(state, profile, name, exe);
+            state.status_msg = Some((lang.fmt("keys.auto_opened", &[("name", name)]), theme::YELLOW));
+        }
+    }
     ui.horizontal_wrapped(|ui| {
-        for (name, exe) in keys::key_software() {
-            if ui.small_button(lang.fmt("keys.open_software", &[("name", &name)])).on_hover_text(lang.get("keys.open_software_help")).clicked() {
-                match crate::proc::command(&exe).spawn() {
-                    Ok(_) => {
-                        state.keys.recheck = Some((profile.id.clone(), std::time::Instant::now() + std::time::Duration::from_secs(60)));
-                        state.keys.last_recheck = Some(std::time::Instant::now());
-                    }
-                    Err(e) => state.status_msg = Some((format!("{name} : {e}"), theme::RED)),
-                }
+        for (name, exe) in &software {
+            if ui.small_button(lang.fmt("keys.open_software", &[("name", name)])).on_hover_text(lang.get("keys.open_software_help")).clicked() {
+                open_software(state, profile, name, exe);
             }
         }
         if state.keys.recheck.as_ref().is_some_and(|(id, _)| id == &profile.id) {
@@ -668,9 +686,14 @@ pub fn sign_block(ui: &mut Ui, state: &mut AppState, context: BgSignContext) -> 
         }
         ui.add_space(rusty_ui::tokens::SPACE_2);
         let running = state.bg_sign.is_some();
+        if running && !profile.needs_password() {
+            // Le PIN est demandé par Windows (fenêtre de la carte), pas par Rusty Seal.
+            rusty_ui::banner(ui, rusty_ui::Tone::Info, lang.get("keys.pin_prompt"), Some(lang.get("keys.pin_prompt_help")));
+        }
         let unavailable = matches!(state.keys.status.get(&profile.id), Some(Availability::Unavailable { .. })) && !profile.needs_password();
+        let to_sign = state.files_to_sign(context).len();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let can = !running && !state.sign_files.is_empty() && !unavailable && (!profile.needs_password() || !state.keys.password.is_empty());
+            let can = !running && to_sign > 0 && !unavailable && (!profile.needs_password() || !state.keys.password.is_empty());
             if rusty_ui::button_enabled(ui, can, lang.get("keys.btn_sign"), rusty_ui::ButtonKind::Primary).clicked() {
                 start_sign(state, &profile, context);
                 started = true;
@@ -685,7 +708,7 @@ pub fn sign_block(ui: &mut Ui, state: &mut AppState, context: BgSignContext) -> 
 
 /// Lance la signature du lot avec le profil de clé, dans un fil séparé.
 fn start_sign(state: &mut AppState, profile: &KeyProfile, context: BgSignContext) {
-    let files = state.sign_files.clone();
+    let files = state.files_to_sign(context);
     let meta = if profile.metadata.author.is_empty() && profile.metadata.description.is_empty() { state.sign_meta.clone() } else { profile.metadata.clone() };
     let opts = keys::job::Options {
         out_dir: state.sign_output_dir.clone(),

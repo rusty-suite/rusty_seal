@@ -149,7 +149,11 @@ pub fn run(
                                 result.pairs.push((target.clone(), target.clone()));
                                 result.audit_entries.push(audit(&target, &alias, None, None));
                             } else {
-                                result.errors.push(format!("{}: {}", original.display(), r.detail));
+                                // « PIN_… détail » : cause traduite (saisie annulée, PIN faux…).
+                                let code = r.detail.split_whitespace().next().unwrap_or_default();
+                                let reason = super::Reason::from_code(code);
+                                let shown = if code.starts_with("PIN_") { reason_text(reason, "") } else { r.detail.clone() };
+                                result.errors.push(format!("{}: {shown}", original.display()));
                                 result.audit_entries.push(audit(&target, &alias, None, Some(r.detail.clone())));
                                 if opts.create_copy {
                                     std::fs::remove_file(&target).ok();
