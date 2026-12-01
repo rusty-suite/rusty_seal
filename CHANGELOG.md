@@ -8,6 +8,18 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Signature rapide : les fichiers déjà signés sont détectés à l'ouverture et ne sont pas signés à nouveau (« Déjà signé par … ») ; bouton « Signer quand même » au besoin.
+- Clé verrouillée ou introuvable : le logiciel de la clé (proCertum CardManager, SimplySign…) s'ouvre tout seul, puis la clé est revérifiée pendant une minute.
+- Pendant la signature avec une carte : rappel que Windows demande le PIN dans sa propre fenêtre (parfois derrière Rusty Seal) ; PIN annulé, faux ou bloqué expliqué clairement.
+
+### Modifié
+- Clé du magasin Windows (carte, jeton, SimplySign) : signature directement par signtool, un seul PIN pour tout le lot.
+- Signature rapide : avec une clé de signature configurée, le certificat du coffre est replié (« ou avec un certificat du coffre ») ; le mot de passe du coffre n'est demandé que si on le choisit.
+
+### Corrigé
+- Nom du certificat d'une clé enregistré avec des accents abîmés par une ancienne version (« B□nziger ») : corrigé automatiquement à la vérification de la clé.
+
 ## [0.10.0] - 2026-12-01
 
 ### Ajouté
