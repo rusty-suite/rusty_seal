@@ -107,7 +107,10 @@ try {
   for ($i = 0; $i -lt $items.Count; $i++) {
     $it = $items[$i]
     try {
-      if ($it.kind -eq 'authenticode') {
+      if ($it.kind -eq 'authenticode' -and $req.prefer_signtool) {
+        # Clé du magasin (carte, jeton) : directement signtool, un seul PIN pour le lot.
+        $pending += $i
+      } elseif ($it.kind -eq 'authenticode') {
         if ($req.timestamp) {
           try { $null = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256 -TimestampServer $req.timestamp } catch { $notes[$i] = $_.Exception.Message }
         }
@@ -137,13 +140,18 @@ try {
     if ($req.timestamp) { $a += @('/tr', $req.timestamp, '/td', 'SHA256') }
     $a += @($pending | ForEach-Object { $items[$_].path })
     $toolOut = (& $req.signtool @a 2>&1 | Out-String).Trim()
+    # Causes liées au PIN (codes de la carte à puce), traduites par l'interface.
+    if ($toolOut -match '0x8010006E|0x800704C7') { $toolOut = 'PIN_CANCELLED ' + $toolOut }
+    elseif ($toolOut -match '0x8010006C') { $toolOut = 'PIN_BLOCKED ' + $toolOut }
+    elseif ($toolOut -match '0x8010006B') { $toolOut = 'PIN_WRONG ' + $toolOut }
   }
   foreach ($i in $pending) {
     $it = $items[$i]
     if (Signed $it.path $c) { $results[$i] = Done $it.path 'signtool' }
     else {
       $tool = if ($req.signtool) { $toolOut } else { 'SIGNTOOL_MISSING' }
-      $results[$i] = @{ path = $it.path; ok = $false; detail = ('NOT_SIGNED ' + $notes[$i] + ' ' + $tool).Trim() }
+      if ($tool -like 'PIN_*') { $detail = $tool } else { $detail = ('NOT_SIGNED ' + $notes[$i] + ' ' + $tool).Trim() }
+      $results[$i] = @{ path = $it.path; ok = $false; detail = $detail }
     }
   }
   $out = @{ ok = $true; results = @($results) }
@@ -252,7 +260,12 @@ pub fn sign(profile: &KeyProfile, password: &str, items: &[Item]) -> Result<Vec<
     req["timestamp"] = serde_json::json!(profile.timestamp_url.trim());
     // signtool (kit de développement de Windows) : repli quand la signature PowerShell
     // n'aboutit pas (clés sur carte).
-    req["signtool"] = serde_json::json!(super::find_signtool().map(|p| p.display().to_string()));
+    let signtool = super::find_signtool();
+    // Clé du magasin (carte, jeton, SimplySign) : signtool d'abord. PowerShell échoue souvent
+    // avec une carte, et chaque essai pourrait redemander le PIN. Un PFX reste signé par
+    // PowerShell (son mot de passe ne passe pas en argument de signtool).
+    req["prefer_signtool"] = serde_json::json!(signtool.is_some() && !profile.needs_password());
+    req["signtool"] = serde_json::json!(signtool.map(|p| p.display().to_string()));
     req["items"] = items
         .iter()
         .map(|it| match it {

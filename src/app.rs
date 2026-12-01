@@ -62,6 +62,19 @@ fn load_vault_dir(workdir: &std::path::Path) -> Option<std::path::PathBuf> {
 }
 
 impl AppState {
+    /// Fichiers à signer : en signature rapide, sans ceux qui portent déjà une signature
+    /// (sauf demande contraire) ; ailleurs, toute la sélection.
+    pub fn files_to_sign(&self, context: BgSignContext) -> Vec<PathBuf> {
+        if context != BgSignContext::QuickSign {
+            return self.sign_files.clone();
+        }
+        self.sign_files
+            .iter()
+            .filter(|f| self.sign_resign.contains(f) || !self.sign_already.iter().any(|(p, _)| p == *f))
+            .cloned()
+            .collect()
+    }
+
     /// Dossier proposé pour un nouveau coffre.
     pub fn vault_default_dir(&self) -> std::path::PathBuf {
         self.vault_dir.clone().unwrap_or_else(|| self.workdir.clone())
@@ -230,6 +243,13 @@ pub struct AppState {
     /// Certificats relus dans les fichiers signés (page de résultat).
     pub quick_sign_inspect: Vec<(PathBuf, crate::viewer::FileCerts)>,
     pub quick_sign_inspect_rx: Option<std::sync::mpsc::Receiver<Vec<(PathBuf, crate::viewer::FileCerts)>>>,
+    /// Signature rapide : fichiers déjà signés (chemin, signataire), non signés à nouveau.
+    pub sign_already: Vec<(PathBuf, String)>,
+    /// Fichiers déjà signés que l'utilisateur veut quand même signer à nouveau.
+    pub sign_resign: Vec<PathBuf>,
+    /// Liste de fichiers dont les signatures existantes ont été lues (ou sont en lecture).
+    pub sign_existing_for: Vec<PathBuf>,
+    pub sign_existing_rx: Option<std::sync::mpsc::Receiver<Vec<(PathBuf, crate::viewer::FileCerts)>>>,
     // Remembers the profile active when an incompatibility was detected,
     // so we can offer to create a similar profile with the new compatible cert.
     pub sign_profile_before_compat_change: Option<String>,
@@ -314,6 +334,10 @@ impl AppState {
             quick_sign_signed_paths: vec![],
             quick_sign_inspect: Vec::new(),
             quick_sign_inspect_rx: None,
+            sign_already: Vec::new(),
+            sign_resign: Vec::new(),
+            sign_existing_for: Vec::new(),
+            sign_existing_rx: None,
             quick_sign_errors: vec![],
             sign_profile_before_compat_change: None,
             close_requested: false,
@@ -728,6 +752,11 @@ impl eframe::App for RustySealApp {
             }
         }
         // Vérifications de clés et liste du magasin Windows (fils séparés).
+        if std::mem::take(&mut self.state.keys.dirty) {
+            if let Err(e) = crate::keys::save(&self.state.workdir, &self.state.keys.profiles) {
+                log::warn!("profils de clé : {e}");
+            }
+        }
         if self.state.keys.poll() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }

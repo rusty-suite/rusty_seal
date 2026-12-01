@@ -381,7 +381,7 @@ pub fn start_sign_bg(state: &mut AppState, context: crate::app::BgSignContext) {
             return;
         }
     };
-    let files = state.sign_files.clone();
+    let files = state.files_to_sign(context);
     let meta = state.sign_meta.clone();
     let out_dir = state.sign_output_dir.clone();
     let overwrite = state.sign_overwrite_sig;

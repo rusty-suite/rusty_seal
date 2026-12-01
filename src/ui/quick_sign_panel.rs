@@ -60,29 +60,106 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     }
 
     // Erreurs de la dernière signature (clé comme coffre) : toujours visibles.
+    let lang = state.lang.clone();
     if !state.quick_sign_errors.is_empty() {
         let text = state.quick_sign_errors.join("\n");
         rusty_ui::banner(ui, rusty_ui::Tone::Error, lang.get("sign.errors_title"), Some(&text));
         ui.add_space(tk::SPACE_4);
     }
 
+    // Étape 1 : les fichiers, et ce qu'ils portent déjà.
+    read_existing(state);
     show_files(ui, state);
     ui.add_space(tk::SPACE_4);
+    let reading = state.sign_existing_rx.is_some();
+    let nothing_left = !reading && !state.sign_files.is_empty() && state.files_to_sign(crate::app::BgSignContext::QuickSign).is_empty();
+    if nothing_left {
+        rusty_ui::banner(ui, rusty_ui::Tone::Info, lang.get("sign.all_already_signed"), None);
+        ui.add_space(tk::SPACE_4);
+    }
 
-    // Clé de signature (jeton USB, magasin Windows, PFX) : sans coffre.
+    // Étape 2 : la clé de signature (carte, jeton, PFX), sans coffre.
     if crate::ui::key_panel::sign_block(ui, state, crate::app::BgSignContext::QuickSign) {
         return;
     }
-    if !state.keys.profiles.is_empty() {
-        ui.add_space(tk::SPACE_4);
-        ui.label(rusty_ui::Text::Overline.rich(lang.get("keys.or_vault")).color(tk::TEXT_SECONDARY));
-    }
 
+    // Étape 3 (au besoin) : un certificat du coffre. Avec une clé de signature configurée,
+    // le coffre reste replié : on ne demande son mot de passe que si on le choisit.
+    if state.keys.profiles.is_empty() {
+        vault_step(ui, state);
+    } else {
+        ui.add_space(tk::SPACE_4);
+        egui::CollapsingHeader::new(rusty_ui::Text::Label.rich(lang.get("keys.or_vault")).color(tk::TEXT_SECONDARY))
+            .id_salt("qs_vault")
+            .default_open(false)
+            .show(ui, |ui| vault_step(ui, state));
+    }
+}
+
+fn vault_step(ui: &mut Ui, state: &mut AppState) {
     if state.vault.is_locked() {
         show_unlock_step(ui, state);
     } else {
         show_profile_step(ui, state);
     }
+}
+
+/// Lit (en arrière-plan) les signatures déjà présentes dans les fichiers à signer ; relancé
+/// quand la liste change (clic droit sur d'autres fichiers pendant que la fenêtre est ouverte).
+fn read_existing(state: &mut AppState) {
+    if let Some(found) = state.sign_existing_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        state.sign_existing_rx = None;
+        state.sign_already = found
+            .into_iter()
+            .filter_map(|(path, f)| {
+                use crate::viewer::FileCerts;
+                let who = match f {
+                    // Fichier modifié depuis sa signature : à signer à nouveau.
+                    FileCerts::Authenticode { status, .. } if status == "HashMismatch" => return None,
+                    FileCerts::Authenticode { signer: Some(c), .. } => c.subject,
+                    FileCerts::Sidecar { signer, verified: Ok(()), .. } => signer.map(|c| c.subject).unwrap_or_default(),
+                    _ => return None,
+                };
+                Some((path, crate::keys::common_name(&who)))
+            })
+            .collect();
+    }
+    if state.sign_existing_rx.is_none() && state.sign_existing_for != state.sign_files {
+        let files = state.sign_files.clone();
+        state.sign_existing_for = files.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::viewer::inspect(&files));
+        });
+        state.sign_existing_rx = Some(rx);
+    }
+}
+
+/// État d'un fichier avant signature : déjà signé (et par qui), ou prêt.
+fn file_state(ui: &mut Ui, state: &mut AppState, f: &std::path::Path) {
+    use rusty_ui::{tokens as tk, ButtonKind, Text};
+    let lang = state.lang.clone();
+    if state.sign_existing_rx.is_some() {
+        rusty_ui::working(ui, lang.get("sign.checking_existing"));
+        return;
+    }
+    let Some((_, who)) = state.sign_already.iter().find(|(p, _)| p == f).cloned() else {
+        ui.label(Text::Caption.rich(lang.get("sign.file_ready")).color(tk::TEXT_SECONDARY));
+        return;
+    };
+    let resign = state.sign_resign.iter().any(|p| p == f);
+    ui.horizontal_wrapped(|ui| {
+        let text = if resign { lang.fmt("sign.will_resign", &[("who", &who)]) } else { lang.fmt("sign.already_signed", &[("who", &who)]) };
+        ui.label(Text::Caption.rich(text).color(if resign { tk::WARNING } else { tk::SUCCESS }));
+        let label = if resign { lang.get("sign.keep_existing") } else { lang.get("sign.resign_anyway") };
+        if rusty_ui::button(ui, label, ButtonKind::Link).clicked() {
+            if resign {
+                state.sign_resign.retain(|p| p != f);
+            } else {
+                state.sign_resign.push(f.to_path_buf());
+            }
+        }
+    });
 }
 
 /// Signature appliquée à un fichier (texte de la carte).
@@ -96,14 +173,13 @@ fn show_files(ui: &mut Ui, state: &mut AppState) {
     let lang = state.lang.clone();
     let mut remove = None;
     if state.sign_files.len() <= 3 {
-        for (i, f) in state.sign_files.iter().enumerate() {
+        for (i, f) in state.sign_files.clone().iter().enumerate() {
             let name = f.file_name().unwrap_or_default().to_string_lossy().to_string();
             let dir = f.parent().map(|p| p.display().to_string()).unwrap_or_default();
             let size = std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
             let meta = format!("{} · {}", human_size(size), kind_text(&lang, f));
-            if rusty_ui::file_card(ui, &name, &meta, &dir, |ui| {
-                ui.label(Text::Caption.rich(lang.get("sign.file_ready")).color(tk::TEXT_SECONDARY));
-            }) {
+            let path = f.clone();
+            if rusty_ui::file_card(ui, &name, &meta, &dir, |ui| file_state(ui, state, &path)) {
                 remove = Some(i);
             }
             ui.add_space(tk::SPACE_2);
@@ -117,7 +193,14 @@ fn show_files(ui: &mut Ui, state: &mut AppState) {
                     ui.horizontal(|ui| {
                         ui.label(rusty_ui::icons::rich(rusty_ui::icons::FILE, 16.0).color(tk::TEXT_SECONDARY));
                         ui.label(Text::Body.rich(&name).color(tk::TEXT_PRIMARY)).on_hover_text(f.display().to_string());
-                        ui.label(Text::Caption.rich(kind_text(&lang, f)).color(tk::TEXT_MUTED));
+                        match state.sign_already.iter().find(|(p, _)| p == f) {
+                            Some((_, who)) if !state.sign_resign.contains(f) => {
+                                ui.label(Text::Caption.rich(lang.fmt("sign.already_signed", &[("who", who)])).color(tk::SUCCESS));
+                            }
+                            _ => {
+                                ui.label(Text::Caption.rich(kind_text(&lang, f)).color(tk::TEXT_MUTED));
+                            }
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if rusty_ui::icon_button(ui, rusty_ui::icons::CLOSE, lang.get("sign.remove_file")).clicked() {
                                 remove = Some(i);
@@ -413,7 +496,7 @@ fn show_profile_step(ui: &mut Ui, state: &mut AppState) {
         ui.add_space(8.0);
 
         let can_sign =
-            !state.sign_files.is_empty() && !state.sign_cert_alias.is_empty();
+            !state.files_to_sign(crate::app::BgSignContext::QuickSign).is_empty() && !state.sign_cert_alias.is_empty();
 
         let signing_in_progress = state.bg_sign.as_ref()
             .map(|b| b.context == crate::app::BgSignContext::QuickSign)
