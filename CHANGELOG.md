@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.8.0] - 2026-12-01
+
 ### Ajouté
 - Mots de passe : l'œil de la charte sur tous les champs (afficher en maintenant, petite animation), coffre compris.
 - Emplacement des coffres : dossier par défaut réglable (paramètres et fenêtre d'ajout), bouton pour l'ouvrir dans l'explorateur, « Créer dans ce dossier » ; les fenêtres d'ouverture partent de ce dossier.
