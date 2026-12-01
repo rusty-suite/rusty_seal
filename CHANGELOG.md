@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- Clé de signature annoncée « certificat introuvable » alors que la carte est branchée et le certificat bien dans Windows : le magasin est maintenant lu directement par Windows (API X509Store) et non plus par le lecteur `Cert:` de PowerShell, qui dépend d'un module parfois non chargé.
+- Accents des noms de certificats (« Bänziger ») : les échanges avec PowerShell se font en octets UTF-8, aussi sans console.
+
+### Modifié
+- `rusty_seal list-keys` indique si chaque clé est disponible (ou pourquoi elle ne l'est pas), avec le nom du titulaire relu dans Windows.
+- Échecs de vérification d'une clé inscrits dans le journal de l'application (diagnostic).
+
 ## [0.10.1] - 2026-12-01
 
 ### Ajouté
