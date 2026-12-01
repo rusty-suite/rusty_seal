@@ -12,6 +12,7 @@
 mod app;
 mod audit;
 mod cert;
+mod cli;
 mod error;
 mod i18n;
 mod keys;
@@ -67,13 +68,20 @@ fn main() -> eframe::Result<()> {
         }
     }
 
+    // Mode terminal (`rusty_seal sign …`) : ni fenêtre, ni instance unique, ni contrôle
+    // de mise à jour (un script de publication ne doit pas être relancé).
+    let cli_args: Vec<String> = std::env::args().skip(1).collect();
+    if cli::is_cli(&cli_args) {
+        let lang = i18n::Lang::load(&workdir, &settings.common.language);
+        std::process::exit(cli::run(&cli_args, &workdir, &lang));
+    }
+
     let rolled_back = match update::startup(&workdir, app::VERSION) {
         update::Startup::Relaunched => return Ok(()),
         update::Startup::RolledBack(v) => Some(v),
         update::Startup::Normal => None,
     };
 
-    let cli_args: Vec<String> = std::env::args().skip(1).collect();
     let args_rx = match instance::start(workdir::APP_ID, &cli_args) {
         instance::Instance::Secondary => return Ok(()),
         instance::Instance::Primary(rx) => rx,
