@@ -103,6 +103,9 @@ minutes_suffix = " Min."
 export_filter = "Tresor-Export"
 
 [cert]
+origin_hardware = "Schlüssel"
+origin_pfx = "PFX"
+key_on_token = "Auf dem Signaturschlüssel « {name} » (verlässt die Karte nie)"
 origin = "Herkunft"
 origin_help = "Woher das Zertifikat stammt: von Rusty Seal erstellt oder aus einer PEM- (Text) oder DER-Datei (binär) importiert."
 origin_created = "Erstellt"
@@ -243,6 +246,12 @@ context_menu_label = "Mit Rusty Seal signieren"
 
 
 [keys]
+self_signed = "selbstsigniert"
+valid_until = "bis {date}"
+btn_keep_public = "Öffentlichen Schlüssel im Tresor speichern"
+keep_help = "Speichert das Zertifikat (öffentlicher Teil) im Tresor, verknüpft mit diesem Schlüssel; der private Schlüssel verlässt die Karte nie."
+kept_in_vault = "Öffentlicher Schlüssel im Tresor gespeichert: « {alias} »"
+keep_unlock = "Entsperren Sie den Tresor, um den öffentlichen Schlüssel dieses Schlüssels darin zu speichern."
 certum_help = "Certum-Schlüssel: Karte einstecken und proCertum CardManager öffnen oder bei SimplySign Desktop anmelden; das Zertifikat erscheint dann in dieser Liste."
 certum_found = "{n} Certum-Zertifikat(e) gefunden: Certum-Zeitstempel automatisch vorgeschlagen."
 btn_change_cert = "Zertifikat wechseln"

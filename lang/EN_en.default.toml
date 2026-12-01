@@ -105,6 +105,9 @@ minutes_suffix = " min"
 export_filter = "Vault export"
 
 [cert]
+origin_hardware = "Key"
+origin_pfx = "PFX"
+key_on_token = "On the signing key « {name} » (never leaves the card)"
 origin = "Origin"
 origin_help = "Where the certificate comes from: created by Rusty Seal, or imported from a PEM (text) or DER (binary) file."
 origin_created = "Created"
@@ -245,6 +248,12 @@ context_menu_label = "Sign with Rusty Seal"
 
 
 [keys]
+self_signed = "self-signed"
+valid_until = "until {date}"
+btn_keep_public = "Keep the public key in the vault"
+keep_help = "Keeps the certificate (public part) in the vault, linked to this key; the private key never leaves the card."
+kept_in_vault = "Public key kept in the vault: « {alias} »"
+keep_unlock = "Unlock the vault to keep this key's public key in it."
 certum_help = "Certum key: plug in the card and open proCertum CardManager, or sign in to SimplySign Desktop; the certificate then appears in this list."
 certum_found = "{n} Certum certificate(s) found: Certum timestamping suggested automatically."
 btn_change_cert = "Change certificate"

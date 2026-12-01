@@ -86,6 +86,11 @@ pub struct CertEntry {
     #[serde(default)]
     #[zeroize(skip)]
     pub origin: CertOrigin,
+    /// Clé de signature externe dont c'est la clé publique (identifiant du profil de clé) :
+    /// la clé privée reste sur la carte / dans Windows, le coffre garde le certificat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
+    pub key_profile: Option<String>,
 }
 
 /// Origine d'un certificat du coffre.
@@ -100,6 +105,10 @@ pub enum CertOrigin {
     Pem,
     /// Importé d'un fichier binaire (« DER » : .der, souvent .cer).
     Der,
+    /// Clé publique d'une clé matérielle (carte, Certum, magasin Windows).
+    Hardware,
+    /// Clé publique d'un fichier PFX / P12 (la clé privée reste dans le fichier).
+    Pfx,
 }
 
 impl CertOrigin {
@@ -110,6 +119,8 @@ impl CertOrigin {
             CertOrigin::Created => "cert.origin_created",
             CertOrigin::Pem => "cert.origin_pem",
             CertOrigin::Der => "cert.origin_der",
+            CertOrigin::Hardware => "cert.origin_hardware",
+            CertOrigin::Pfx => "cert.origin_pfx",
         }
     }
 }

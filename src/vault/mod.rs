@@ -215,6 +215,11 @@ impl Vault {
         self.save_internal()
     }
 
+    /// Enregistre le coffre après une modification faite par `data_mut`.
+    pub fn save(&mut self) -> Result<()> {
+        self.save_internal()
+    }
+
     pub fn remove_certificate(&mut self, alias: &str) -> Result<()> {
         self.data_mut()?.certificates.remove(alias);
         self.save_internal()

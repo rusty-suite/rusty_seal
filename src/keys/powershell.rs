@@ -13,6 +13,11 @@ use std::process::Stdio;
 
 /// Fonctions communes : certificat demandé et sa clé privée.
 const COMMON: &str = r#"
+# UTF-8 dans les deux sens : sinon PowerShell écrit dans l'ancienne page de code de Windows
+# et les accents (noms, chemins de PFX) arrivent abîmés (« B□nziger »).
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 $req = [Console]::In.ReadToEnd() | ConvertFrom-Json
 function Fail($code, $detail) { throw ("RSEAL:" + $code + ":" + $detail) }

@@ -2,6 +2,12 @@ use std::path::Path;
 // Authenticode signing itself only exists on Windows.
 #[cfg(target_os = "windows")]
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+
+/// Sortie de PowerShell en UTF-8 : sinon les accents (nom du signataire) arrivent abîmés.
+// Utilisée seulement par le code Windows (un avertissement « jamais utilisé » fait planter
+// rustc 1.94 sous Linux).
+#[cfg_attr(not(windows), allow(dead_code))]
+const UTF8_OUTPUT: &str = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8";
 #[cfg(target_os = "windows")]
 use pem::parse as pem_parse;
 
@@ -99,7 +105,7 @@ fn run_powershell_sign(file_path: &Path, pfx_path: &Path) -> Result<()> {
     );
 
     let output = crate::proc::command("powershell")
-        .args(["-NonInteractive", "-NoProfile", "-Command", &ps])
+        .args(["-NonInteractive", "-NoProfile", "-Command", &format!("{UTF8_OUTPUT}\n{ps}")])
         .output()
         .map_err(|e| AppError::Signing(format!("PowerShell unavailable: {}", e)))?;
 
@@ -157,7 +163,7 @@ pub fn verify_script(file_path: &Path) -> Result<(bool, String, String, String)>
     );
 
     let output = crate::proc::command("powershell")
-        .args(["-NonInteractive", "-NoProfile", "-Command", &ps])
+        .args(["-NonInteractive", "-NoProfile", "-Command", &format!("{UTF8_OUTPUT}\n{ps}")])
         .output()
         .map_err(|e| AppError::Signing(format!("PowerShell unavailable: {}", e)))?;
 

@@ -8,6 +8,16 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Clés de signature : la clé publique (certificat) d'une clé matérielle, Certum ou PFX peut être conservée dans le coffre, reliée à la clé (bouton « Conserver la clé publique dans le coffre ») ; la clé privée ne quitte jamais la carte.
+
+### Modifié
+- Liste des certificats de Windows lisible : nom en gras, puis émetteur (ou « auto-signé »), fin de validité, type de clé, signature de code et Certum ; nom complet en info-bulle.
+
+### Corrigé
+- Accents et caractères spéciaux (ä, é…) corrects dans les noms des certificats, du signataire et les chemins des PFX (échanges avec PowerShell en UTF-8).
+- Texte « aucune clé de signature » qui débordait à droite.
+
 ## [0.8.0] - 2026-12-01
 
 ### Ajouté

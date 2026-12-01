@@ -103,6 +103,9 @@ minutes_suffix = " min"
 export_filter = "Esportazione cassaforte"
 
 [cert]
+origin_hardware = "Chiave"
+origin_pfx = "PFX"
+key_on_token = "Sulla chiave di firma « {name} » (non lascia mai la carta)"
 origin = "Origine"
 origin_help = "Da dove proviene il certificato: creato da Rusty Seal, o importato da un file PEM (testo) o DER (binario)."
 origin_created = "Creato"
@@ -243,6 +246,12 @@ context_menu_label = "Firma con Rusty Seal"
 
 
 [keys]
+self_signed = "autofirmato"
+valid_until = "fino al {date}"
+btn_keep_public = "Conserva la chiave pubblica nella cassaforte"
+keep_help = "Conserva il certificato (parte pubblica) nella cassaforte, collegato a questa chiave; la chiave privata non lascia mai la carta."
+kept_in_vault = "Chiave pubblica conservata nella cassaforte: « {alias} »"
+keep_unlock = "Sbloccate la cassaforte per conservarvi la chiave pubblica di questa chiave."
 certum_help = "Chiave Certum: inserite la carta e aprite proCertum CardManager, o accedete a SimplySign Desktop; il certificato appare allora in questo elenco."
 certum_found = "{n} certificato/i Certum trovato/i: marcatura temporale Certum proposta automaticamente."
 btn_change_cert = "Cambia certificato"
