@@ -193,9 +193,13 @@ fn show_cert_detail(ui: &mut Ui, state: &mut AppState, cert: &CertEntry) {
         ui.end_row();
 
         let has_key = !cert.private_key_pkcs8_der_b64.is_empty();
+        // Clé publique d'une clé de signature externe : la clé privée est sur la carte.
+        let token = cert.key_profile.as_ref().and_then(|id| state.keys.profiles.iter().find(|p| &p.id == id)).map(|p| p.name.clone());
         ui.label(RichText::new(lang.get("cert.private_key")).weak());
         ui.label(if has_key {
             RichText::new(lang.get("cert.key_present")).color(theme::GREEN)
+        } else if let Some(name) = &token {
+            RichText::new(lang.fmt("cert.key_on_token", &[("name", name)])).color(theme::GREEN)
         } else {
             RichText::new(lang.get("cert.key_not_stored")).color(theme::GRAY)
         });

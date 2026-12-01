@@ -44,17 +44,13 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         }
     }
 
-    ui.add_space(16.0);
-    ui.vertical_centered(|ui| {
-        ui.set_max_width(520.0);
+    // Mise en page de la charte : colonne alignée à gauche, titre de page, cartes.
+    ui.add_space(rusty_ui::tokens::SPACE_4);
+    ui.vertical(|ui| {
+        ui.set_max_width(560.0);
 
-        ui.heading(
-            RichText::new(format!("{}", lang.get("common.quick_sign_title")))
-                .size(22.0)
-                .strong()
-                .color(theme::GREEN_SOFT),
-        );
-        ui.add_space(20.0);
+        ui.label(rusty_ui::Text::Title.rich(lang.get("common.quick_sign_title")).color(rusty_ui::tokens::TEXT_PRIMARY));
+        ui.add_space(rusty_ui::tokens::SPACE_4);
 
         if let Some((signed, skipped)) = state.quick_sign_done {
             show_done(ui, state, signed, skipped);
@@ -69,9 +65,9 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             return;
         }
         if !state.keys.profiles.is_empty() {
-            ui.add_space(8.0);
-            ui.label(RichText::new(lang.get("keys.or_vault")).small().weak());
-            ui.add_space(4.0);
+            ui.add_space(rusty_ui::tokens::SPACE_4);
+            ui.label(rusty_ui::Text::Overline.rich(lang.get("keys.or_vault")).color(rusty_ui::tokens::TEXT_SECONDARY));
+            ui.add_space(rusty_ui::tokens::SPACE_2);
         }
 
         if state.vault.is_locked() {
@@ -86,13 +82,8 @@ fn show_files(ui: &mut Ui, state: &AppState) {
     let lang = state.lang.clone();
     let n = state.sign_files.len();
 
-    ui.group(|ui| {
-        ui.label(
-            RichText::new(format!("{}  ({})", lang.get("sign.files"), n))
-                .strong()
-                .small(),
-        );
-        ui.add_space(4.0);
+    ui.label(rusty_ui::Text::Overline.rich(format!("{}  ({})", lang.get("sign.files"), n)).color(rusty_ui::tokens::TEXT_SECONDARY));
+    rusty_ui::card(ui, |ui| {
 
         egui::ScrollArea::vertical()
             .id_salt("qs_files_scroll")
@@ -113,16 +104,13 @@ fn show_files(ui: &mut Ui, state: &AppState) {
                 }
             });
 
-        let pe_count = state.sign_files.iter().filter(|p| is_pe_file(p)).count();
-        if pe_count > 0 {
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(lang.get("sign.compat_pe_warn"))
-                    .small()
-                    .color(theme::YELLOW),
-            );
-        }
     });
+    // Programmes : Authenticode avec une clé de signature, `.sig` avec un certificat du coffre.
+    let pe_count = state.sign_files.iter().filter(|p| is_pe_file(p)).count();
+    if pe_count > 0 {
+        let text = if state.keys.profiles.is_empty() { lang.get("sign.compat_pe_warn") } else { lang.get("sign.pe_info") };
+        rusty_ui::banner(ui, rusty_ui::Tone::Info, text, None);
+    }
 }
 
 fn is_pe_file(path: &std::path::Path) -> bool {
@@ -138,7 +126,7 @@ fn is_pe_file(path: &std::path::Path) -> bool {
 fn show_unlock_step(ui: &mut Ui, state: &mut AppState) {
     let lang = state.lang.clone();
 
-    ui.group(|ui| {
+    rusty_ui::card(ui, |ui| {
         let vault_name = state
             .vault_registry
             .get(state.active_vault_idx)
@@ -195,7 +183,7 @@ fn show_unlock_step(ui: &mut Ui, state: &mut AppState) {
 
 fn show_profile_step(ui: &mut Ui, state: &mut AppState) {
     if state.quick_sign_show_create_cert {
-        ui.group(|ui| {
+        rusty_ui::card(ui, |ui| {
             show_inline_cert_create(ui, state);
         });
         return;
@@ -211,7 +199,7 @@ fn show_profile_step(ui: &mut Ui, state: &mut AppState) {
             .map(|p| p.name.clone());
 
         if let Some(pname) = profile_name {
-            ui.group(|ui| {
+            rusty_ui::card(ui, |ui| {
                 egui::Frame::new()
                     .fill(rusty_ui::tokens::SUCCESS_BG)
                     .inner_margin(egui::Margin::same(8))
@@ -257,7 +245,7 @@ fn show_profile_step(ui: &mut Ui, state: &mut AppState) {
         }
     }
 
-    ui.group(|ui| {
+    rusty_ui::card(ui, |ui| {
         ui.label(
             RichText::new(format!("{}", lang.get("vault.unlocked")))
                 .color(theme::GREEN_SOFT)

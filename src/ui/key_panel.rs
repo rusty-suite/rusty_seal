@@ -44,6 +44,10 @@ pub struct KeyUi {
     store: Vec<StoreCert>,
     store_error: Option<String>,
     store_rx: Option<Receiver<Result<Vec<StoreCert>, String>>>,
+    /// Nouvelle vérification automatique de ce profil jusqu'à l'instant donné (logiciel de
+    /// la clé ouvert : la carte ou SimplySign se déverrouille pendant ce temps).
+    recheck: Option<(String, std::time::Instant)>,
+    last_recheck: Option<std::time::Instant>,
 }
 
 impl KeyUi {
@@ -84,6 +88,23 @@ impl KeyUi {
     /// Résultats des tâches de fond ; true s'il faut redessiner.
     pub fn poll(&mut self) -> bool {
         let mut busy = false;
+        // Vérifications répétées après l'ouverture du logiciel de la clé.
+        if let Some((id, until)) = self.recheck.clone() {
+            let now = std::time::Instant::now();
+            let ready = matches!(self.status.get(&id), Some(Availability::Ready { .. }));
+            if ready || now > until {
+                self.recheck = None;
+            } else {
+                busy = true;
+                let due = self.last_recheck.is_none_or(|t| now.duration_since(t).as_secs() >= 3);
+                if due && self.checking.is_none() {
+                    if let Some(p) = self.profiles.iter().find(|p| p.id == id).cloned() {
+                        self.last_recheck = Some(now);
+                        self.start_check(&p, "");
+                    }
+                }
+            }
+        }
         if let Some((id, rx)) = &self.checking {
             match rx.try_recv() {
                 Ok(a) => {
@@ -135,6 +156,34 @@ fn renewal(state: &AppState, profile: &KeyProfile) -> Option<StoreCert> {
     keys::renewal_for(profile, &state.keys.store, &today).cloned()
 }
 
+/// Conserve dans le coffre (déverrouillé) la clé publique d'une clé de signature externe :
+/// certificat lié au profil (origine « Clé » ou « PFX »). Déjà présent (même empreinte) :
+/// simplement relié au profil. Renvoie le nom du certificat dans le coffre.
+fn keep_public_in_vault(state: &mut AppState, profile: &KeyProfile, cert_der: &[u8]) -> crate::error::Result<String> {
+    let mut entry = crate::cert::import_der(profile.name.clone(), cert_der, None)?;
+    let fingerprint = entry.fingerprint.clone();
+    let existing = state.vault.certificates()?.into_iter().find(|c| c.fingerprint == fingerprint).map(|c| (c.alias.clone(), c.key_profile.clone()));
+    if let Some((alias, linked)) = existing {
+        if linked.as_deref() != Some(profile.id.as_str()) {
+            if let Some(c) = state.vault.data_mut()?.certificates.get_mut(&alias) {
+                c.key_profile = Some(profile.id.clone());
+            }
+            state.vault.save()?;
+        }
+        return Ok(alias);
+    }
+    entry.origin = if profile.needs_password() { crate::vault::types::CertOrigin::Pfx } else { crate::vault::types::CertOrigin::Hardware };
+    entry.key_profile = Some(profile.id.clone());
+    let alias = state.vault.add_certificate_unique(entry)?;
+    log::info!("Clé publique de « {} » conservée dans le coffre", profile.name);
+    Ok(alias)
+}
+
+/// Nom, dans le coffre, du certificat lié à ce profil de clé.
+fn vault_alias_of(state: &AppState, profile: &KeyProfile) -> Option<String> {
+    state.vault.certificates().ok()?.into_iter().find(|c| c.key_profile.as_deref() == Some(profile.id.as_str())).map(|c| c.alias.clone())
+}
+
 fn save(state: &mut AppState) {
     if let Err(e) = keys::save(&state.workdir, &state.keys.profiles) {
         state.status_msg = Some((e.to_string(), theme::RED));
@@ -164,7 +213,8 @@ fn status_line(ui: &mut Ui, state: &AppState, profile: &KeyProfile) {
     match state.keys.status.get(&profile.id) {
         Some(Availability::Ready { subject, not_after, .. }) => {
             let until = not_after.get(..10).unwrap_or(not_after);
-            ui.label(RichText::new(lang.fmt("keys.ready", &[("subject", subject), ("date", until)])).small().color(theme::GREEN));
+            let name = keys::common_name(subject);
+            ui.label(RichText::new(lang.fmt("keys.ready", &[("subject", &name), ("date", until)])).small().color(theme::GREEN)).on_hover_text(subject);
             if expires_soon(not_after) {
                 ui.label(RichText::new(lang.fmt("keys.expires_soon", &[("date", until)])).small().color(theme::YELLOW));
             }
@@ -187,9 +237,36 @@ fn status_line(ui: &mut Ui, state: &AppState, profile: &KeyProfile) {
     }
 }
 
+/// Clé introuvable ou verrouillée : bouton pour ouvrir le logiciel de la clé (CardManager,
+/// SimplySign…), puis nouvelle vérification automatique pendant une minute.
+fn unlock_helpers(ui: &mut Ui, state: &mut AppState, profile: &KeyProfile) {
+    let locked = matches!(state.keys.status.get(&profile.id), Some(Availability::Unavailable { reason: keys::Reason::NotFound | keys::Reason::NoKey, .. }));
+    if !locked {
+        return;
+    }
+    let lang = state.lang.clone();
+    ui.horizontal_wrapped(|ui| {
+        for (name, exe) in keys::key_software() {
+            if ui.small_button(lang.fmt("keys.open_software", &[("name", &name)])).on_hover_text(lang.get("keys.open_software_help")).clicked() {
+                match crate::proc::command(&exe).spawn() {
+                    Ok(_) => {
+                        state.keys.recheck = Some((profile.id.clone(), std::time::Instant::now() + std::time::Duration::from_secs(60)));
+                        state.keys.last_recheck = Some(std::time::Instant::now());
+                    }
+                    Err(e) => state.status_msg = Some((format!("{name} : {e}"), theme::RED)),
+                }
+            }
+        }
+        if state.keys.recheck.as_ref().is_some_and(|(id, _)| id == &profile.id) {
+            ui.spinner();
+            ui.label(RichText::new(lang.get("keys.waiting_unlock")).small().weak());
+        }
+    });
+}
+
 fn source_text(lang: &crate::i18n::Lang, p: &KeyProfile) -> String {
     match &p.source {
-        KeySource::WindowsStore { .. } => format!("{} · {}", lang.get("keys.source_store"), p.subject),
+        KeySource::WindowsStore { .. } => format!("{} · {}", lang.get("keys.source_store"), keys::common_name(&p.subject)),
         KeySource::PfxFile { path } => format!("{} · {}", lang.get("keys.source_pfx"), path.display()),
     }
 }
@@ -216,6 +293,38 @@ pub fn manage(ui: &mut Ui, state: &mut AppState) {
                 ui.add_space(22.0);
                 status_line(ui, state, p);
             });
+            ui.horizontal(|ui| {
+                ui.add_space(22.0);
+                unlock_helpers(ui, state, p);
+            });
+            // Clé publique gardée dans le coffre (une fois la clé vérifiée, coffre ouvert).
+            let ready_der = match state.keys.status.get(&p.id) {
+                Some(Availability::Ready { cert_der, .. }) => Some(cert_der.clone()),
+                _ => None,
+            };
+            // Clé publique dans le coffre : seulement si on le demande (bouton).
+            let mut keep = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(22.0);
+                match vault_alias_of(state, p) {
+                    Some(alias) => {
+                        ui.label(RichText::new(lang.fmt("keys.kept_in_vault", &[("alias", &alias)])).small().color(theme::GREEN));
+                    }
+                    None if ready_der.is_some() && !state.vault.is_locked() => {
+                        keep = ui.small_button(lang.get("keys.btn_keep_public")).on_hover_text(lang.get("keys.keep_help")).clicked();
+                    }
+                    None if ready_der.is_some() => {
+                        ui.label(RichText::new(lang.get("keys.keep_unlock")).small().weak());
+                    }
+                    None => {}
+                }
+            });
+            if let (true, Some(der)) = (keep, ready_der) {
+                match keep_public_in_vault(state, p, &der) {
+                    Ok(alias) => state.status_msg = Some((lang.fmt("keys.kept_in_vault", &[("alias", &alias)]), theme::GREEN)),
+                    Err(e) => state.status_msg = Some((e.localized(&state.lang), theme::RED)),
+                }
+            }
             // Certificat renouvelé sur la clé : remplacement en un clic.
             if let Some(new) = renewal(state, p) {
                 ui.horizontal(|ui| {
@@ -339,18 +448,34 @@ pub fn form_window(ctx: &egui::Context, state: &mut AppState) {
                     ui.label(lang.get("keys.certificate"));
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            let current = if form.subject.is_empty() { lang.get("keys.choose_cert").to_string() } else { form.subject.clone() };
+                            let current = if form.subject.is_empty() { lang.get("keys.choose_cert").to_string() } else { keys::common_name(&form.subject) };
                             // Certificats Certum (carte, SimplySign) en tête de liste.
                             let mut sorted: Vec<&keys::StoreCert> = store.iter().collect();
                             sorted.sort_by_key(|c| !keys::is_certum(&c.issuer));
-                            egui::ComboBox::from_id_salt("key_store_combo").selected_text(current).width(320.0).show_ui(ui, |ui| {
+                            egui::ComboBox::from_id_salt("key_store_combo").selected_text(current).width(320.0).height(420.0).show_ui(ui, |ui| {
+                                ui.set_max_width(480.0);
                                 for c in sorted {
+                                    // Nom en gras ; en dessous : émetteur, fin de validité, type de
+                                    // clé et marques. Le nom complet reste en info-bulle.
                                     let until = c.not_after.get(..10).unwrap_or(&c.not_after);
-                                    let mark = if c.code_signing { lang.get("keys.code_signing") } else { "" };
-                                    let alg = if c.algorithm.is_empty() { String::new() } else { format!("  [{}]", c.algorithm) };
-                                    let label = format!("{}  —  {}  ({until}){alg} {mark}", c.subject, c.issuer);
-                                    let label = if keys::is_certum(&c.issuer) { format!("{label}  · Certum") } else { label };
-                                    if ui.selectable_label(form.thumbprint == c.thumbprint, label).clicked() {
+                                    let issuer = if c.issuer == c.subject { lang.get("keys.self_signed").to_string() } else { keys::common_name(&c.issuer) };
+                                    let mut details = vec![issuer, lang.fmt("keys.valid_until", &[("date", until)])];
+                                    if !c.algorithm.is_empty() {
+                                        details.push(c.algorithm.clone());
+                                    }
+                                    if c.code_signing {
+                                        details.push(lang.get("keys.code_signing").trim_matches(['[', ']']).to_string());
+                                    }
+                                    if keys::is_certum(&c.issuer) {
+                                        details.push("Certum".into());
+                                    }
+                                    let mut job = egui::text::LayoutJob::default();
+                                    let strong = egui::TextFormat { font_id: egui::FontId::proportional(14.0), color: ui.visuals().strong_text_color(), ..Default::default() };
+                                    let weak = egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: ui.visuals().weak_text_color(), ..Default::default() };
+                                    job.append(&keys::common_name(&c.subject), 0.0, strong);
+                                    job.append(&format!("\n{}", details.join("  ·  ")), 0.0, weak);
+                                    job.wrap.max_width = 460.0;
+                                    if ui.selectable_label(form.thumbprint == c.thumbprint, job).on_hover_text(format!("{}\n{}", c.subject, c.issuer)).clicked() {
                                         form.thumbprint = c.thumbprint.clone();
                                         form.subject = c.subject.clone();
                                         // Certum : son serveur d'horodatage, si l'actuel est celui par défaut.
@@ -500,7 +625,7 @@ fn form_profile(form: &KeyForm) -> Option<KeyProfile> {
 pub fn sign_block(ui: &mut Ui, state: &mut AppState, context: BgSignContext) -> bool {
     let lang = state.lang.clone();
     if state.keys.profiles.is_empty() {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(lang.get("keys.none_short")).small().weak());
             if ui.small_button(lang.get("keys.btn_add")).clicked() {
                 open_form(state, None);
@@ -509,19 +634,20 @@ pub fn sign_block(ui: &mut Ui, state: &mut AppState, context: BgSignContext) -> 
         return false;
     }
     let mut started = false;
-    ui.group(|ui| {
-        ui.label(RichText::new(lang.get("keys.sign_title")).strong());
-        ui.add_space(4.0);
+    ui.label(rusty_ui::Text::Overline.rich(lang.get("keys.sign_title")).color(rusty_ui::tokens::TEXT_SECONDARY));
+    rusty_ui::card(ui, |ui| {
         let before = state.keys.selected.clone();
-        let current = state.keys.selected_profile().map(|p| p.name.clone()).unwrap_or_default();
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(lang.get("keys.profile")).small());
-            egui::ComboBox::from_id_salt(("key_sign_combo", context as u8)).selected_text(current).width(260.0).show_ui(ui, |ui| {
-                for p in state.keys.profiles.clone() {
-                    ui.selectable_value(&mut state.keys.selected, Some(p.id.clone()), p.name);
-                }
-            });
+        // Choix de la clé : liste déroulante du kit.
+        let names: Vec<String> = state.keys.profiles.iter().map(|p| p.name.clone()).collect();
+        let mut idx = state.keys.selected.as_ref().and_then(|id| state.keys.profiles.iter().position(|p| &p.id == id)).unwrap_or(0);
+        rusty_ui::setting_row(ui, lang.get("keys.profile"), None, |ui| {
+            if rusty_ui::select(ui, ("key_sign_combo", context as u8), &mut idx, &names) {
+                state.keys.selected = state.keys.profiles.get(idx).map(|p| p.id.clone());
+            }
         });
+        if state.keys.selected.is_none() {
+            state.keys.selected = state.keys.profiles.first().map(|p| p.id.clone());
+        }
         let Some(profile) = state.keys.selected_profile().cloned() else { return };
         // Vérification dès qu'un profil est choisi (jeton branché ? fichier présent ?).
         // Pas pendant une signature : le jeton est déjà sollicité.
@@ -529,21 +655,23 @@ pub fn sign_block(ui: &mut Ui, state: &mut AppState, context: BgSignContext) -> 
         if !profile.needs_password() && (before != state.keys.selected || first_look) {
             state.keys.start_check(&profile, "");
         }
-        ui.label(RichText::new(source_text(&lang, &profile)).small().weak());
+        ui.label(rusty_ui::Text::Caption.rich(source_text(&lang, &profile)).color(rusty_ui::tokens::TEXT_SECONDARY));
         status_line(ui, state, &profile);
+        unlock_helpers(ui, state, &profile);
         if profile.needs_password() {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(lang.get("keys.password")).small());
                 crate::ui::password_input(ui, &mut state.keys.password, 200.0, None);
             });
         } else {
-            ui.label(RichText::new(lang.get("keys.pin_note")).small().weak());
+            ui.label(rusty_ui::Text::Caption.rich(lang.get("keys.pin_note")).color(rusty_ui::tokens::TEXT_MUTED));
         }
+        ui.add_space(rusty_ui::tokens::SPACE_2);
         let running = state.bg_sign.is_some();
         let unavailable = matches!(state.keys.status.get(&profile.id), Some(Availability::Unavailable { .. })) && !profile.needs_password();
         ui.horizontal(|ui| {
             let can = !running && !state.sign_files.is_empty() && !unavailable && (!profile.needs_password() || !state.keys.password.is_empty());
-            if ui.add_enabled(can, egui::Button::new(RichText::new(lang.get("keys.btn_sign")).strong().color(theme::GREEN_SOFT))).clicked() {
+            if rusty_ui::button_enabled(ui, can, lang.get("keys.btn_sign"), rusty_ui::ButtonKind::Primary).clicked() {
                 start_sign(state, &profile, context);
                 started = true;
             }

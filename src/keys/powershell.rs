@@ -13,6 +13,11 @@ use std::process::Stdio;
 
 /// Fonctions communes : certificat demandé et sa clé privée.
 const COMMON: &str = r#"
+# UTF-8 dans les deux sens : sinon PowerShell écrit dans l'ancienne page de code de Windows
+# et les accents (noms, chemins de PFX) arrivent abîmés (« B□nziger »).
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 $req = [Console]::In.ReadToEnd() | ConvertFrom-Json
 function Fail($code, $detail) { throw ("RSEAL:" + $code + ":" + $detail) }
@@ -82,16 +87,40 @@ try {
   foreach ($it in $req.items) {
     try {
       if ($it.kind -eq 'authenticode') {
-        $r = $null; $ts = $false
+        # Le fichier ne compte comme signé que si Windows y relit une signature dont le
+        # signataire est bien le certificat choisi. « UnknownError » de Set-AuthenticodeSignature
+        # ne le prouve pas : avec une clé sur carte (CNG), il échoue souvent sans rien écrire.
+        $r = $null; $via = 'powershell'; $note = ''
+        # Signature écrite DANS le fichier (pas celle d'un catalogue de Windows, que
+        # Get-AuthenticodeSignature peut renvoyer à la place pour certains programmes).
+        function Embedded($path) { try { return [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($path).GetCertHashString() } catch { return '' } }
+        function Signed($path) {
+          if ((Embedded $path) -eq $c.Thumbprint) { return $true }
+          $v = Get-AuthenticodeSignature -LiteralPath $path
+          return ($v.SignerCertificate -and $v.SignerCertificate.Thumbprint -eq $c.Thumbprint)
+        }
         if ($req.timestamp) {
-          try { $r = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256 -TimestampServer $req.timestamp; $ts = $true } catch { $r = $null }
+          try { $r = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256 -TimestampServer $req.timestamp } catch { $note = $_.Exception.Message }
         }
-        if (-not $r -or ($r.Status -ne 'Valid' -and $r.Status -ne 'UnknownError')) {
-          $r = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256; $ts = $false
+        if (-not (Signed $it.path)) {
+          try { $r = Set-AuthenticodeSignature -LiteralPath $it.path -Certificate $c -HashAlgorithm SHA256 } catch { $note = $_.Exception.Message }
         }
-        $st = [string]$r.Status
-        if ($st -eq 'Valid' -or $st -eq 'UnknownError') { $results += @{ path = $it.path; ok = $true; timestamped = $ts; status = $st } }
-        else { $results += @{ path = $it.path; ok = $false; detail = ($st + ' ' + $r.StatusMessage) } }
+        # Repli : signtool (outil de Microsoft) sait signer avec les clés des cartes et jetons.
+        if (-not (Signed $it.path) -and $req.signtool) {
+          $a = @('sign', '/fd', 'SHA256')
+          if ($req.source -eq 'store') { $a += @('/sha1', $c.Thumbprint) } else { $a += @('/f', $req.pfx, '/p', [string]$req.password) }
+          if ($req.timestamp) { $a += @('/tr', $req.timestamp, '/td', 'SHA256') }
+          $note = (& $req.signtool @a $it.path 2>&1 | Out-String).Trim()
+          $via = 'signtool'
+        }
+        $v = Get-AuthenticodeSignature -LiteralPath $it.path
+        if (Signed $it.path) {
+          $results += @{ path = $it.path; ok = $true; timestamped = [bool]$v.TimeStamperCertificate; status = [string]$v.Status; via = $via }
+        } else {
+          $why = if ($r) { [string]$r.Status + ' ' + $r.StatusMessage } else { '' }
+          $tool = if ($req.signtool) { '' } else { ' SIGNTOOL_MISSING' }
+          $results += @{ path = $it.path; ok = $false; detail = ('NOT_SIGNED ' + $why + ' ' + $note + $tool).Trim() }
+        }
       } else {
         if (-not $k) { $k = Get-SigningKey $c }
         $bytes = [Convert]::FromBase64String($it.data)
@@ -210,6 +239,9 @@ struct SignReply {
 pub fn sign(profile: &KeyProfile, password: &str, items: &[Item]) -> Result<Vec<ItemResult>, (Reason, String)> {
     let mut req = source_request(profile, password);
     req["timestamp"] = serde_json::json!(profile.timestamp_url.trim());
+    // signtool (kit de développement de Windows) : repli quand la signature PowerShell
+    // n'aboutit pas (clés sur carte).
+    req["signtool"] = serde_json::json!(super::find_signtool().map(|p| p.display().to_string()));
     req["items"] = items
         .iter()
         .map(|it| match it {
