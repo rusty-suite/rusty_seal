@@ -33,6 +33,40 @@ pub const DEFAULT_TIMESTAMP: &str = "http://timestamp.digicert.com";
 /// Serveur d'horodatage de Certum (recommandé avec un certificat Certum).
 pub const CERTUM_TIMESTAMP: &str = "http://time.certum.pl";
 
+/// Valeur `CN=` d'un nom distinctif (« CN=Jean, O=Société » → « Jean ») ; à défaut `O=`,
+/// sinon le texte complet.
+pub fn common_name(dn: &str) -> String {
+    let parts = split_dn(dn);
+    let pick = |k: &str| parts.iter().find(|(key, _)| key.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone());
+    pick("CN").or_else(|| pick("O")).unwrap_or_else(|| dn.trim().to_string())
+}
+
+/// Découpe un nom distinctif en (clé, valeur), guillemets et virgules échappées compris.
+fn split_dn(dn: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let (mut cur, mut quoted, mut escaped) = (String::new(), false, false);
+    let mut push = |cur: &mut String| {
+        if let Some((k, v)) = cur.split_once('=') {
+            out.push((k.trim().to_string(), v.trim().trim_matches('"').to_string()));
+        }
+        cur.clear();
+    };
+    for c in dn.chars() {
+        match c {
+            _ if escaped => {
+                cur.push(c);
+                escaped = false;
+            }
+            '\\' => escaped = true,
+            '"' => quoted = !quoted,
+            ',' | '+' if !quoted => push(&mut cur),
+            _ => cur.push(c),
+        }
+    }
+    push(&mut cur);
+    out
+}
+
 /// Certificat émis par Certum (Asseco) : carte cryptographique (proCertum CardManager) ou
 /// signature en ligne SimplySign (carte virtuelle). Les deux passent par le magasin Windows.
 pub fn is_certum(issuer: &str) -> bool {
@@ -254,6 +288,14 @@ pub fn algorithm_of(cert_der: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguished_names_are_shortened() {
+        assert_eq!(common_name("CN=Open Source Developer Alec, O=Open Source Developer, C=CH"), "Open Source Developer Alec");
+        assert_eq!(common_name(r#"CN="Dupont, Jean", O=Société"#), "Dupont, Jean");
+        assert_eq!(common_name("O=Seulement l'organisation, C=FR"), "Seulement l'organisation");
+        assert_eq!(common_name("texte libre"), "texte libre");
+    }
 
     #[test]
     fn certum_issuers_are_recognized() {

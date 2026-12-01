@@ -135,6 +135,34 @@ fn renewal(state: &AppState, profile: &KeyProfile) -> Option<StoreCert> {
     keys::renewal_for(profile, &state.keys.store, &today).cloned()
 }
 
+/// Conserve dans le coffre (déverrouillé) la clé publique d'une clé de signature externe :
+/// certificat lié au profil (origine « Clé » ou « PFX »). Déjà présent (même empreinte) :
+/// simplement relié au profil. Renvoie le nom du certificat dans le coffre.
+fn keep_public_in_vault(state: &mut AppState, profile: &KeyProfile, cert_der: &[u8]) -> crate::error::Result<String> {
+    let mut entry = crate::cert::import_der(profile.name.clone(), cert_der, None)?;
+    let fingerprint = entry.fingerprint.clone();
+    let existing = state.vault.certificates()?.into_iter().find(|c| c.fingerprint == fingerprint).map(|c| (c.alias.clone(), c.key_profile.clone()));
+    if let Some((alias, linked)) = existing {
+        if linked.as_deref() != Some(profile.id.as_str()) {
+            if let Some(c) = state.vault.data_mut()?.certificates.get_mut(&alias) {
+                c.key_profile = Some(profile.id.clone());
+            }
+            state.vault.save()?;
+        }
+        return Ok(alias);
+    }
+    entry.origin = if profile.needs_password() { crate::vault::types::CertOrigin::Pfx } else { crate::vault::types::CertOrigin::Hardware };
+    entry.key_profile = Some(profile.id.clone());
+    let alias = state.vault.add_certificate_unique(entry)?;
+    log::info!("Clé publique de « {} » conservée dans le coffre", profile.name);
+    Ok(alias)
+}
+
+/// Nom, dans le coffre, du certificat lié à ce profil de clé.
+fn vault_alias_of(state: &AppState, profile: &KeyProfile) -> Option<String> {
+    state.vault.certificates().ok()?.into_iter().find(|c| c.key_profile.as_deref() == Some(profile.id.as_str())).map(|c| c.alias.clone())
+}
+
 fn save(state: &mut AppState) {
     if let Err(e) = keys::save(&state.workdir, &state.keys.profiles) {
         state.status_msg = Some((e.to_string(), theme::RED));
@@ -216,6 +244,34 @@ pub fn manage(ui: &mut Ui, state: &mut AppState) {
                 ui.add_space(22.0);
                 status_line(ui, state, p);
             });
+            // Clé publique gardée dans le coffre (une fois la clé vérifiée, coffre ouvert).
+            let ready_der = match state.keys.status.get(&p.id) {
+                Some(Availability::Ready { cert_der, .. }) => Some(cert_der.clone()),
+                _ => None,
+            };
+            // Clé publique dans le coffre : seulement si on le demande (bouton).
+            let mut keep = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(22.0);
+                match vault_alias_of(state, p) {
+                    Some(alias) => {
+                        ui.label(RichText::new(lang.fmt("keys.kept_in_vault", &[("alias", &alias)])).small().color(theme::GREEN));
+                    }
+                    None if ready_der.is_some() && !state.vault.is_locked() => {
+                        keep = ui.small_button(lang.get("keys.btn_keep_public")).on_hover_text(lang.get("keys.keep_help")).clicked();
+                    }
+                    None if ready_der.is_some() => {
+                        ui.label(RichText::new(lang.get("keys.keep_unlock")).small().weak());
+                    }
+                    None => {}
+                }
+            });
+            if let (true, Some(der)) = (keep, ready_der) {
+                match keep_public_in_vault(state, p, &der) {
+                    Ok(alias) => state.status_msg = Some((lang.fmt("keys.kept_in_vault", &[("alias", &alias)]), theme::GREEN)),
+                    Err(e) => state.status_msg = Some((e.localized(&state.lang), theme::RED)),
+                }
+            }
             // Certificat renouvelé sur la clé : remplacement en un clic.
             if let Some(new) = renewal(state, p) {
                 ui.horizontal(|ui| {
@@ -339,18 +395,34 @@ pub fn form_window(ctx: &egui::Context, state: &mut AppState) {
                     ui.label(lang.get("keys.certificate"));
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            let current = if form.subject.is_empty() { lang.get("keys.choose_cert").to_string() } else { form.subject.clone() };
+                            let current = if form.subject.is_empty() { lang.get("keys.choose_cert").to_string() } else { keys::common_name(&form.subject) };
                             // Certificats Certum (carte, SimplySign) en tête de liste.
                             let mut sorted: Vec<&keys::StoreCert> = store.iter().collect();
                             sorted.sort_by_key(|c| !keys::is_certum(&c.issuer));
-                            egui::ComboBox::from_id_salt("key_store_combo").selected_text(current).width(320.0).show_ui(ui, |ui| {
+                            egui::ComboBox::from_id_salt("key_store_combo").selected_text(current).width(320.0).height(420.0).show_ui(ui, |ui| {
+                                ui.set_max_width(480.0);
                                 for c in sorted {
+                                    // Nom en gras ; en dessous : émetteur, fin de validité, type de
+                                    // clé et marques. Le nom complet reste en info-bulle.
                                     let until = c.not_after.get(..10).unwrap_or(&c.not_after);
-                                    let mark = if c.code_signing { lang.get("keys.code_signing") } else { "" };
-                                    let alg = if c.algorithm.is_empty() { String::new() } else { format!("  [{}]", c.algorithm) };
-                                    let label = format!("{}  —  {}  ({until}){alg} {mark}", c.subject, c.issuer);
-                                    let label = if keys::is_certum(&c.issuer) { format!("{label}  · Certum") } else { label };
-                                    if ui.selectable_label(form.thumbprint == c.thumbprint, label).clicked() {
+                                    let issuer = if c.issuer == c.subject { lang.get("keys.self_signed").to_string() } else { keys::common_name(&c.issuer) };
+                                    let mut details = vec![issuer, lang.fmt("keys.valid_until", &[("date", until)])];
+                                    if !c.algorithm.is_empty() {
+                                        details.push(c.algorithm.clone());
+                                    }
+                                    if c.code_signing {
+                                        details.push(lang.get("keys.code_signing").trim_matches(['[', ']']).to_string());
+                                    }
+                                    if keys::is_certum(&c.issuer) {
+                                        details.push("Certum".into());
+                                    }
+                                    let mut job = egui::text::LayoutJob::default();
+                                    let strong = egui::TextFormat { font_id: egui::FontId::proportional(14.0), color: ui.visuals().strong_text_color(), ..Default::default() };
+                                    let weak = egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: ui.visuals().weak_text_color(), ..Default::default() };
+                                    job.append(&keys::common_name(&c.subject), 0.0, strong);
+                                    job.append(&format!("\n{}", details.join("  ·  ")), 0.0, weak);
+                                    job.wrap.max_width = 460.0;
+                                    if ui.selectable_label(form.thumbprint == c.thumbprint, job).on_hover_text(format!("{}\n{}", c.subject, c.issuer)).clicked() {
                                         form.thumbprint = c.thumbprint.clone();
                                         form.subject = c.subject.clone();
                                         // Certum : son serveur d'horodatage, si l'actuel est celui par défaut.
@@ -500,7 +572,7 @@ fn form_profile(form: &KeyForm) -> Option<KeyProfile> {
 pub fn sign_block(ui: &mut Ui, state: &mut AppState, context: BgSignContext) -> bool {
     let lang = state.lang.clone();
     if state.keys.profiles.is_empty() {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(lang.get("keys.none_short")).small().weak());
             if ui.small_button(lang.get("keys.btn_add")).clicked() {
                 open_form(state, None);

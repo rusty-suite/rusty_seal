@@ -106,6 +106,7 @@ impl CertBuilder {
             subject_email: self.email,
             history: vec![],
             origin: crate::vault::types::CertOrigin::Created,
+            key_profile: None,
         })
     }
 }
@@ -160,6 +161,7 @@ pub fn import_pem(alias: String, pem_text: &str, private_key_pem: Option<&str>) 
         subject_email: String::new(),
         history: vec![],
         origin: crate::vault::types::CertOrigin::Pem,
+        key_profile: None,
     })
 }
 
