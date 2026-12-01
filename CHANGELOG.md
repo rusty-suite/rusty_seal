@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.10.1] - 2026-12-01
+
 ### Ajouté
 - Signature rapide : les fichiers déjà signés sont détectés à l'ouverture et ne sont pas signés à nouveau (« Déjà signé par … ») ; bouton « Signer quand même » au besoin.
 - Clé verrouillée ou introuvable : le logiciel de la clé (proCertum CardManager, SimplySign…) s'ouvre tout seul, puis la clé est revérifiée pendant une minute.
