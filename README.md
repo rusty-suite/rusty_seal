@@ -54,6 +54,20 @@
 - Vérification cryptographique de la signature contre le certificat embarqué
 - Affichage complet des métadonnées signées
 
+### 💻 Mode terminal
+Signer un lot de fichiers sans ouvrir la fenêtre, avec une clé de signature (profil créé dans **Profils → Clés de signature**). Un seul PIN pour tout le lot ; chaque fichier est relu ensuite (signataire, horodatage).
+
+```powershell
+rusty_seal.exe list-keys
+rusty_seal.exe sign --key "Ma clé" app.exe outil.dll script.ps1 | Out-Host
+rusty_seal.exe verify app.exe | Out-Host
+```
+
+- `--no-timestamp` ou `--timestamp <url>` remplace l'horodatage du profil
+- Clé PFX : mot de passe dans la variable d'environnement `RUSTY_SEAL_PFX_PASSWORD`
+- Code de sortie : `0` tout est signé / valide, `1` au moins un échec, `2` erreur d'utilisation
+- Sous PowerShell, `| Out-Host` fait attendre la fin du programme (application fenêtrée)
+
 ### 📋 Journal d'audit
 - Log append-only signé **HMAC-SHA256** (inviolabilité détectable)
 - Enregistre : unlock, lock, création/import/suppression de certificat, signature, vérification

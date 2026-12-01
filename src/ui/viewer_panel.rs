@@ -117,7 +117,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut AppState) {
 }
 
 /// Détails d'un certificat : titulaire, émetteur, validité, type de clé, empreinte.
-fn cert_rows(ui: &mut egui::Ui, lang: &crate::i18n::Lang, c: &CertInfo, id: &str) {
+pub fn cert_rows(ui: &mut egui::Ui, lang: &crate::i18n::Lang, c: &CertInfo, id: &str) {
     let validity_color = if c.days_left < 0 { tk::DANGER } else if c.days_left < 30 { tk::WARNING } else { tk::TEXT_PRIMARY };
     egui::Grid::new(("viewer_cert", id)).num_columns(2).spacing([tk::SPACE_4, tk::SPACE_1]).show(ui, |ui| {
         let row = |ui: &mut egui::Ui, k: &str, v: egui::RichText| {

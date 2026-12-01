@@ -192,6 +192,8 @@ ConvertTo-Json -InputObject $out -Compress -Depth 3
             .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
+            // Messages de progression de PowerShell (CLIXML) : hors du terminal en mode `verify`.
+            .stderr(std::process::Stdio::null())
             .spawn()
             .ok()?;
         let list: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
