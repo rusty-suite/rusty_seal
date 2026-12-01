@@ -225,6 +225,11 @@ context_menu_label = "Sign with Rusty Seal"
 
 
 [keys]
+btn_change_cert = "Change certificate"
+btn_use_renewal = "Use the new certificate"
+change_cert_hint = "Choose another certificate from Windows (hardware keys, smart cards and cloud signing services that install a virtual card appear there)."
+expires_soon = "The certificate expires on {date}: once renewed by your provider, it will be offered here."
+renewal_found = "Renewed certificate found on the key (valid until {date})."
 add_title = "Add a signing key"
 btn_add = "+ Add a signing key"
 btn_check = "Check"

@@ -223,6 +223,11 @@ context_menu_label = "Signer avec Rusty Seal"
 
 
 [keys]
+btn_change_cert = "Changer de certificat"
+btn_use_renewal = "Utiliser le nouveau certificat"
+change_cert_hint = "Choisir un autre certificat de Windows (clés matérielles, cartes à puce et services de signature en ligne qui installent une carte virtuelle y apparaissent)."
+expires_soon = "Le certificat expire le {date} : une fois renouvelé par votre fournisseur, il sera proposé ici."
+renewal_found = "Certificat renouvelé trouvé sur la clé (valable jusqu'au {date})."
 add_title = "Ajouter une clé de signature"
 btn_add = "+ Ajouter une clé de signature"
 btn_check = "Vérifier"

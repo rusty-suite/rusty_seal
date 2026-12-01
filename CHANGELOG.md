@@ -8,6 +8,13 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.7.0] - 2026-12-01
+
+### Ajouté
+- Clés de signature : un certificat renouvelé sur la clé matérielle (même titulaire, nouvelle empreinte) est détecté quand l'ancien est introuvable, expiré ou proche de l'expiration, et le remplace en un clic (« Utiliser le nouveau certificat »).
+- Clés de signature : expiration dans les 30 jours signalée ; bouton « Changer de certificat » pour choisir un autre certificat de Windows.
+- README : section sur les clés de signature externes (clé matérielle, PFX, signature en ligne par carte virtuelle).
+
 ## [0.6.0] - 2026-11-30
 
 ### Ajouté

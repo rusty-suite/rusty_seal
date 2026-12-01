@@ -34,6 +34,14 @@
 - Plusieurs profils coexistent (par produit, par environnement…)
 - Modifiable à tout moment sans affecter les signatures existantes
 
+### 🔑 Clés de signature externes (Windows)
+- **Clé matérielle** (jeton USB, carte à puce : SafeNet, YubiKey, carte Certum…) ou certificat installé dans Windows : la clé privée ne quitte jamais le jeton, Windows demande lui-même le PIN
+- **Fichier PFX / P12** protégé par mot de passe (par exemple sur une clé USB)
+- **Signature en ligne** (HSM du fournisseur) : les services qui installent une carte virtuelle dans Windows apparaissent comme une clé matérielle
+- Programmes et scripts signés en **Authenticode** avec horodatage ; autres fichiers en `.sig`
+- **Renouvellement** : un certificat renouvelé sur la clé (même titulaire) est détecté et remplace l'ancien en un clic ; l'expiration proche est signalée ; « Changer de certificat » permet d'en choisir un autre
+- Aucun secret enregistré : un profil ne contient que l'empreinte du certificat ou le chemin du fichier
+
 ### ✍️ Signature de fichiers
 - Sélection interactive de fichiers avec multi-sélection et filtre par nom
 - Ajout de répertoires entiers (récursif via `walkdir`)
