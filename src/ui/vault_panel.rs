@@ -137,23 +137,52 @@ fn show_add_vault_form(ui: &mut Ui, state: &mut AppState) {
     ui.separator();
     ui.add_space(8.0);
 
+    let dir = state.vault_default_dir();
+    let mut pick_dir = false;
     egui::Grid::new("add_vault_grid").num_columns(2).show(ui, |ui| {
         ui.label(lang.get("vault.name_label"));
         ui.add(egui::TextEdit::singleline(&mut state.new_vault_name)
             .desired_width(220.0)
             .hint_text(lang.get("vault.name_hint")));
         ui.end_row();
+        // Emplacement : dossier par défaut (réglable ici et dans les paramètres).
+        ui.label(lang.get("vault.location"));
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(dir.display().to_string()).small().monospace());
+            if ui.small_button(rusty_ui::icons::rich(rusty_ui::icons::phosphor::FOLDER_OPEN, 14.0)).on_hover_text(lang.get("vault.browse")).clicked() {
+                pick_dir = true;
+            }
+            if ui.small_button(rusty_ui::icons::rich(rusty_ui::icons::phosphor::ARROW_SQUARE_OUT, 14.0)).on_hover_text(lang.get("vault.open_folder")).clicked() {
+                app::open_in_file_manager(&dir);
+            }
+        });
+        ui.end_row();
     });
+    ui.label(RichText::new(lang.get("vault.location_help")).weak().small());
+    if pick_dir {
+        if let Some(d) = rfd::FileDialog::new().set_title(lang.get("vault.browse")).set_directory(&dir).pick_folder() {
+            state.set_vault_dir(Some(d));
+        }
+    }
 
     ui.add_space(12.0);
     ui.label(RichText::new(lang.get("vault.choose_option")).weak());
     ui.add_space(4.0);
 
     ui.horizontal(|ui| {
+        // Création directe dans le dossier choisi (sans fenêtre), si le nom est libre.
+        let suggested = name_to_filename(&state.new_vault_name);
+        let target = state.vault_default_dir().join(&suggested);
+        let can_create_here = !state.new_vault_name.trim().is_empty() && !target.exists();
+        if ui.add_enabled(can_create_here, egui::Button::new(lang.get("vault.create_here"))).on_hover_text(target.display().to_string()).clicked() {
+            let _ = std::fs::create_dir_all(state.vault_default_dir());
+            let name = vault_display_name(&state.new_vault_name, &target);
+            add_and_switch(state, name, target.clone());
+        }
         if ui.button(lang.get("vault.create_new")).clicked() {
-            let suggested = name_to_filename(&state.new_vault_name);
             if let Some(p) = rfd::FileDialog::new()
                 .set_title(lang.get("vault.create_new_title"))
+                .set_directory(state.vault_default_dir())
                 .set_file_name(&suggested)
                 .add_filter(lang.get("vault.file_filter"), &["rsvc"])
                 .save_file()
@@ -166,6 +195,7 @@ fn show_add_vault_form(ui: &mut Ui, state: &mut AppState) {
         if ui.button(lang.get("vault.load_existing")).clicked() {
             if let Some(p) = rfd::FileDialog::new()
                 .set_title(lang.get("vault.load_existing_title"))
+                .set_directory(state.vault_default_dir())
                 .add_filter(lang.get("vault.file_filter"), &["rsvc"])
                 .pick_file()
             {
@@ -423,9 +453,7 @@ fn show_locked(ui: &mut Ui, state: &mut AppState) {
 
             egui::Grid::new("unlock_grid").num_columns(2).show(ui, |ui| {
                 ui.label(lang.get("vault.password"));
-                ui.add(egui::TextEdit::singleline(&mut state.pw_input)
-                    .password(true)
-                    .desired_width(240.0));
+                crate::ui::password_input(ui, &mut state.pw_input, 240.0, None);
                 ui.end_row();
 
                 ui.label(lang.get("vault.keyfile"));
@@ -539,15 +567,11 @@ fn show_vault_location(ui: &mut Ui, state: &mut AppState) {
                 ui.end_row();
 
                 ui.label(lang.get("vault.password"));
-                ui.add(egui::TextEdit::singleline(&mut state.pw_input)
-                    .password(true)
-                    .desired_width(240.0));
+                crate::ui::password_input(ui, &mut state.pw_input, 240.0, None);
                 ui.end_row();
 
                 ui.label(lang.get("vault.confirm_password"));
-                ui.add(egui::TextEdit::singleline(&mut state.pw_confirm)
-                    .password(true)
-                    .desired_width(240.0));
+                crate::ui::password_input(ui, &mut state.pw_confirm, 240.0, None);
                 ui.end_row();
             });
             ui.add_space(4.0);
@@ -583,6 +607,8 @@ fn show_vault_location(ui: &mut Ui, state: &mut AppState) {
                                 country: "US".into(),
                                 email: String::new(),
                                 valid_days: 730,
+                                start_date: crate::app::today_iso(),
+                                end_date: crate::app::add_days_iso(&crate::app::today_iso(), 730),
                             };
                         }
                         Err(e) => {
@@ -594,6 +620,7 @@ fn show_vault_location(ui: &mut Ui, state: &mut AppState) {
         } else {
             if ui.button(lang.get("vault.btn_open_existing")).clicked() {
                 if let Some(p) = rfd::FileDialog::new()
+                    .set_directory(state.vault_default_dir())
                     .add_filter(lang.get("vault.file_filter"), &["rsvc"])
                     .pick_file()
                 {
@@ -703,13 +730,13 @@ fn show_change_password(ui: &mut Ui, state: &mut AppState) {
     ui.collapsing(lang.get("vault.change_password"), |ui| {
         egui::Grid::new("chpw_grid").num_columns(2).show(ui, |ui| {
             ui.label(lang.get("vault.old_password"));
-            ui.add(egui::TextEdit::singleline(&mut state.chpw_old).password(true).desired_width(200.0));
+            crate::ui::password_input(ui, &mut state.chpw_old, 200.0, None);
             ui.end_row();
             ui.label(lang.get("vault.new_password"));
-            ui.add(egui::TextEdit::singleline(&mut state.chpw_new).password(true).desired_width(200.0));
+            crate::ui::password_input(ui, &mut state.chpw_new, 200.0, None);
             ui.end_row();
             ui.label(lang.get("vault.confirm_password"));
-            ui.add(egui::TextEdit::singleline(&mut state.chpw_confirm).password(true).desired_width(200.0));
+            crate::ui::password_input(ui, &mut state.chpw_confirm, 200.0, None);
             ui.end_row();
         });
         if ui.button(lang.get("vault.btn_change_password")).clicked() {
@@ -738,7 +765,7 @@ fn show_import_export(ui: &mut Ui, state: &mut AppState) {
 
         egui::Grid::new("impexp_grid").num_columns(2).show(ui, |ui| {
             ui.label(lang.get("vault.export_password"));
-            ui.add(egui::TextEdit::singleline(&mut state.export_pw).password(true).desired_width(200.0));
+            crate::ui::password_input(ui, &mut state.export_pw, 200.0, None);
             ui.end_row();
         });
 

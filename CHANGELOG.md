@@ -8,6 +8,23 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.8.0] - 2026-12-01
+
+### Ajouté
+- Mots de passe : l'œil de la charte sur tous les champs (afficher en maintenant, petite animation), coffre compris.
+- Emplacement des coffres : dossier par défaut réglable (paramètres et fenêtre d'ajout), bouton pour l'ouvrir dans l'explorateur, « Créer dans ce dossier » ; les fenêtres d'ouverture partent de ce dossier.
+- Certificats : date de délivrance et date d'expiration, la durée en jours se calcule (et inversement).
+- Types de clés : RSA 3072 et RSA 8192 en plus de RSA 2048 / 4096, ECDSA P-256 / P-384 et Ed25519 ; taille RSA et courbe ECDSA d'un certificat importé reconnues.
+- Clés Certum (carte ou SimplySign) : certificats Certum en tête de liste, horodatage Certum proposé, aide de connexion ; type de clé affiché pour choisir la bonne paire sur une carte qui en porte plusieurs.
+- Renommer un certificat (les profils suivent) ; origine affichée à gauche de chaque certificat (créé, PEM, DER).
+
+### Corrigé
+- Import de certificat : format détecté par le contenu (un `.cer` texte ou binaire se charge par les deux boutons), et une erreur (coffre verrouillé…) n'affiche plus « importé ».
+- Un certificat importé sous un nom déjà utilisé ne remplace plus l'existant : il reçoit le nom « nom (2) ».
+
+### Modifié
+- Kit rusty_kit v0.7.3.
+
 ## [0.7.0] - 2026-12-01
 
 ### Ajouté

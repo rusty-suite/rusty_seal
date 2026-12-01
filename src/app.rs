@@ -18,6 +18,18 @@ pub struct NewCertForm {
     pub country: String,
     pub email: String,
     pub valid_days: u32,
+    /// Date de délivrance (`AAAA-MM-JJ`) et d'expiration : la durée en jours se calcule
+    /// à partir des deux, et inversement.
+    pub start_date: String,
+    pub end_date: String,
+}
+
+impl NewCertForm {
+    /// Début de validité choisi ; None = maintenant (date du jour ou date illisible).
+    pub fn not_before(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        let d = chrono::NaiveDate::parse_from_str(self.start_date.trim(), "%Y-%m-%d").ok()?;
+        (d != chrono::Utc::now().date_naive()).then(|| d.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc())
+    }
 }
 
 impl Default for KeyAlgorithm {
@@ -34,8 +46,68 @@ impl Default for NewCertForm {
             country: "US".into(),
             email: String::new(),
             valid_days: 365,
+            start_date: today_iso(),
+            end_date: add_days_iso(&today_iso(), 365),
         }
     }
+}
+
+/// Fichier qui retient le dossier des nouveaux coffres (une ligne : le chemin).
+const VAULT_DIR_FILE: &str = "vault_dir.txt";
+
+fn load_vault_dir(workdir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let text = std::fs::read_to_string(workdir.join(VAULT_DIR_FILE)).ok()?;
+    let p = std::path::PathBuf::from(text.trim());
+    (!text.trim().is_empty()).then_some(p)
+}
+
+impl AppState {
+    /// Dossier proposé pour un nouveau coffre.
+    pub fn vault_default_dir(&self) -> std::path::PathBuf {
+        self.vault_dir.clone().unwrap_or_else(|| self.workdir.clone())
+    }
+
+    /// Change (ou oublie avec None) le dossier des nouveaux coffres, et l'enregistre.
+    pub fn set_vault_dir(&mut self, dir: Option<std::path::PathBuf>) {
+        let file = self.workdir.join(VAULT_DIR_FILE);
+        let r = match &dir {
+            Some(d) => std::fs::write(&file, d.display().to_string()),
+            None => std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+        };
+        if let Err(e) = r {
+            log::warn!("Dossier des coffres non enregistré : {e}");
+        }
+        self.vault_dir = dir;
+    }
+}
+
+/// Ouvre un dossier dans l'explorateur de fichiers du système.
+pub fn open_in_file_manager(dir: &std::path::Path) {
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let program = "xdg-open";
+    let _ = std::fs::create_dir_all(dir);
+    crate::proc::command(program).arg(dir).spawn().ok();
+}
+
+pub fn today_iso() -> String {
+    chrono::Utc::now().date_naive().format("%Y-%m-%d").to_string()
+}
+
+/// `date` + `days`, au format `AAAA-MM-JJ` (date du jour si `date` est illisible).
+pub fn add_days_iso(date: &str, days: u32) -> String {
+    let d = chrono::NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d").unwrap_or_else(|_| chrono::Utc::now().date_naive());
+    (d + chrono::Duration::days(days as i64)).format("%Y-%m-%d").to_string()
+}
+
+/// Jours entre deux dates `AAAA-MM-JJ` (au moins 1), ou None si l'une est illisible.
+pub fn days_between_iso(start: &str, end: &str) -> Option<u32> {
+    let a = chrono::NaiveDate::parse_from_str(start.trim(), "%Y-%m-%d").ok()?;
+    let b = chrono::NaiveDate::parse_from_str(end.trim(), "%Y-%m-%d").ok()?;
+    Some((b - a).num_days().clamp(1, 36_500) as u32)
 }
 
 // ── Background task infrastructure ──────────────────────────────────────────
@@ -140,6 +212,8 @@ pub struct AppState {
 
     // Sign output options
     pub sign_output_dir: Option<std::path::PathBuf>,
+    /// Dossier où les nouveaux coffres sont créés (None = dossier de données du programme).
+    pub vault_dir: Option<std::path::PathBuf>,
     pub sign_overwrite_sig: bool,
 
     // Quick Sign mode (launched via --sign CLI / context menu)
@@ -176,6 +250,7 @@ impl AppState {
         active_vault_idx: usize,
         workdir: PathBuf,
     ) -> Self {
+        let vault_dir = load_vault_dir(&workdir);
         Self {
             lang,
             vault,
@@ -220,6 +295,7 @@ impl AppState {
             keys: crate::ui::key_panel::KeyUi::load(&workdir),
             workdir,
             sign_output_dir: None,
+            vault_dir,
             sign_overwrite_sig: true,
             quick_sign_mode: false,
             quick_sign_done: None,

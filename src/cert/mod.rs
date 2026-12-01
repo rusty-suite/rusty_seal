@@ -20,6 +20,8 @@ pub struct CertBuilder {
     pub country: String,
     pub email: String,
     pub valid_days: u32,
+    /// Date de délivrance (début de validité) ; None = maintenant.
+    pub not_before: Option<DateTime<Utc>>,
 }
 
 impl Default for CertBuilder {
@@ -32,6 +34,7 @@ impl Default for CertBuilder {
             country: "US".into(),
             email: String::new(),
             valid_days: 365,
+            not_before: None,
         }
     }
 }
@@ -40,9 +43,8 @@ impl CertBuilder {
     pub fn build(self) -> Result<CertEntry> {
         // ring (utilisé par rcgen) ne sait pas générer des clés RSA.
         // Pour RSA on génère via le crate `rsa` puis on charge le PKCS#8 DER dans rcgen.
-        let key_pair = match self.algorithm {
-            KeyAlgorithm::Rsa2048 => generate_rsa_keypair(2048)?,
-            KeyAlgorithm::Rsa4096 => generate_rsa_keypair(4096)?,
+        let key_pair = match &self.algorithm {
+            a if a.is_rsa() => generate_rsa_keypair(a.rsa_bits().unwrap_or(3072))?,
             KeyAlgorithm::Ed25519 => {
                 KeyPair::generate_for(&PKCS_ED25519)
                     .map_err(|e| AppError::Certificate(format!("Key generation: {}", e)))?
@@ -55,6 +57,8 @@ impl CertBuilder {
                 KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384)
                     .map_err(|e| AppError::Certificate(format!("Key generation: {}", e)))?
             }
+            // Couvert par la branche RSA ci-dessus.
+            _ => unreachable!("type RSA traité plus haut"),
         };
 
         let mut params = CertificateParams::default();
@@ -76,9 +80,11 @@ impl CertBuilder {
         }
 
         let now = Utc::now();
-        let exp = now + Duration::days(self.valid_days as i64);
+        // Date de délivrance choisie (passée ou future), sinon maintenant.
+        let start = self.not_before.unwrap_or(now);
+        let exp = start + Duration::days(self.valid_days as i64);
 
-        params.not_before = chrono_to_offset(now);
+        params.not_before = chrono_to_offset(start);
         params.not_after = chrono_to_offset(exp);
 
         let cert = params.self_signed(&key_pair)
@@ -99,6 +105,7 @@ impl CertBuilder {
             subject_cn: self.common_name,
             subject_email: self.email,
             history: vec![],
+            origin: crate::vault::types::CertOrigin::Created,
         })
     }
 }
@@ -152,6 +159,7 @@ pub fn import_pem(alias: String, pem_text: &str, private_key_pem: Option<&str>) 
         subject_cn,
         subject_email: String::new(),
         history: vec![],
+        origin: crate::vault::types::CertOrigin::Pem,
     })
 }
 
@@ -160,7 +168,20 @@ pub fn import_der(alias: String, der_bytes: &[u8], private_key_der: Option<&[u8]
     let key_pem = private_key_der.map(|d| {
         pem_encode(&Pem::new("PRIVATE KEY", d.to_vec()))
     });
-    import_pem(alias, &pem_text, key_pem.as_deref())
+    let mut entry = import_pem(alias, &pem_text, key_pem.as_deref())?;
+    entry.origin = crate::vault::types::CertOrigin::Der;
+    Ok(entry)
+}
+
+/// Import d'un fichier de certificat quel que soit son encodage : beaucoup de `.cer` sont en
+/// texte (Base64, « PEM ») et d'autres en binaire (DER), sans que l'extension le dise.
+pub fn import_file(alias: String, bytes: &[u8]) -> Result<CertEntry> {
+    let text = String::from_utf8_lossy(bytes);
+    if text.contains("-----BEGIN") {
+        import_pem(alias, &text, None)
+    } else {
+        import_der(alias, bytes, None)
+    }
 }
 
 fn extract_cert_pem(pem_text: &str) -> Result<String> {
@@ -220,11 +241,26 @@ fn parse_cert_info(cert_pem: &str) -> Result<(String, Option<DateTime<Utc>>, Key
 }
 
 fn detect_algorithm(cert: &x509_parser::certificate::X509Certificate) -> KeyAlgorithm {
-    let oid = cert.public_key().algorithm.algorithm.to_string();
+    use x509_parser::public_key::PublicKey;
+    let spki = cert.public_key();
+    let oid = spki.algorithm.algorithm.to_string();
     match oid.as_str() {
         "1.3.101.112" => KeyAlgorithm::Ed25519,
-        "1.2.840.10045.2.1" => KeyAlgorithm::EcdsaP256,
-        "1.2.840.113549.1.1.1" => KeyAlgorithm::Rsa2048,
+        // Courbe donnée par les paramètres : P-384 (1.3.132.0.34), sinon P-256.
+        "1.2.840.10045.2.1" => {
+            let curve = spki.algorithm.parameters.as_ref().and_then(|p| p.as_oid().ok()).map(|o| o.to_id_string()).unwrap_or_default();
+            if curve == "1.3.132.0.34" { KeyAlgorithm::EcdsaP384 } else { KeyAlgorithm::EcdsaP256 }
+        }
+        // Taille réelle de la clé RSA importée.
+        "1.2.840.113549.1.1.1" => match spki.parsed() {
+            Ok(PublicKey::RSA(k)) => match k.key_size() {
+                n if n >= 8192 => KeyAlgorithm::Rsa8192,
+                n if n >= 4096 => KeyAlgorithm::Rsa4096,
+                n if n >= 3072 => KeyAlgorithm::Rsa3072,
+                _ => KeyAlgorithm::Rsa2048,
+            },
+            _ => KeyAlgorithm::Rsa2048,
+        },
         _ => KeyAlgorithm::Ed25519,
     }
 }
@@ -233,4 +269,42 @@ pub fn export_public_der(entry: &CertEntry) -> Result<Vec<u8>> {
     let pem_obj = pem_parse(&entry.certificate_pem)
         .map_err(|e| AppError::Certificate(e.to_string()))?;
     Ok(pem_obj.into_contents())
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+
+    #[test]
+    fn certificate_files_are_read_whatever_their_encoding() {
+        let entry = CertBuilder { alias: "a".into(), algorithm: KeyAlgorithm::EcdsaP256, common_name: "Essai".into(), ..Default::default() }.build().unwrap();
+        let der = export_public_der(&entry).unwrap();
+        // .cer binaire (DER) et .cer texte (PEM, fins de ligne Windows).
+        let from_der = import_file("d".into(), &der).unwrap();
+        let pem_crlf = entry.certificate_pem.replace('\n', "\r\n");
+        let from_pem = import_file("p".into(), pem_crlf.as_bytes()).unwrap();
+        assert_eq!(from_der.fingerprint, entry.fingerprint);
+        assert_eq!(from_pem.fingerprint, entry.fingerprint);
+        assert_eq!(from_der.algorithm, KeyAlgorithm::EcdsaP256);
+        assert_eq!(from_der.origin, crate::vault::types::CertOrigin::Der);
+        assert_eq!(from_pem.origin, crate::vault::types::CertOrigin::Pem);
+        assert_eq!(entry.origin, crate::vault::types::CertOrigin::Created);
+        assert!(import_file("x".into(), b"pas un certificat").is_err());
+    }
+
+    #[test]
+    fn imported_key_sizes_and_curves_are_detected() {
+        for algorithm in [KeyAlgorithm::Rsa3072, KeyAlgorithm::EcdsaP384] {
+            let entry = CertBuilder { alias: "a".into(), algorithm: algorithm.clone(), common_name: "Essai".into(), ..Default::default() }.build().unwrap();
+            let back = import_file("b".into(), entry.certificate_pem.as_bytes()).unwrap();
+            assert_eq!(back.algorithm, algorithm);
+        }
+    }
+
+    #[test]
+    fn issue_date_sets_the_validity_window() {
+        let start = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc();
+        let entry = CertBuilder { alias: "a".into(), algorithm: KeyAlgorithm::EcdsaP256, common_name: "Essai".into(), valid_days: 31, not_before: Some(start), ..Default::default() }.build().unwrap();
+        assert_eq!(entry.expires_at.unwrap().date_naive(), chrono::NaiveDate::from_ymd_opt(2026, 2, 1).unwrap());
+    }
 }

@@ -30,6 +30,16 @@ const FILE: &str = "signing_keys.toml";
 /// Serveur d'horodatage par défaut (RFC 3161, gratuit, utilisé par signtool).
 pub const DEFAULT_TIMESTAMP: &str = "http://timestamp.digicert.com";
 
+/// Serveur d'horodatage de Certum (recommandé avec un certificat Certum).
+pub const CERTUM_TIMESTAMP: &str = "http://time.certum.pl";
+
+/// Certificat émis par Certum (Asseco) : carte cryptographique (proCertum CardManager) ou
+/// signature en ligne SimplySign (carte virtuelle). Les deux passent par le magasin Windows.
+pub fn is_certum(issuer: &str) -> bool {
+    let i = issuer.to_ascii_lowercase();
+    i.contains("certum") || i.contains("asseco")
+}
+
 /// Où se trouve la clé privée.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -117,6 +127,10 @@ pub struct StoreCert {
     pub not_after: String,
     /// Usage « signature de code » présent (EKU 1.3.6.1.5.5.7.3.3).
     pub code_signing: bool,
+    /// Type de la clé (« RSA 3072 », « ECDSA P-256 ») : une carte peut porter plusieurs
+    /// paires de clés, ce libellé aide à choisir la bonne.
+    #[serde(default)]
+    pub algorithm: String,
 }
 
 /// État d'une clé au moment de signer.
@@ -241,8 +255,15 @@ pub fn algorithm_of(cert_der: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn certum_issuers_are_recognized() {
+        assert!(is_certum("CN=Certum Code Signing 2021 CA, O=Asseco Data Systems S.A., C=PL"));
+        assert!(is_certum("CN=Certum Trusted Network CA"));
+        assert!(!is_certum("CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1"));
+    }
+
     fn cert(thumb: &str, subject: &str, not_after: &str, code_signing: bool) -> StoreCert {
-        StoreCert { thumbprint: thumb.into(), subject: subject.into(), issuer: "CA".into(), not_after: not_after.into(), code_signing }
+        StoreCert { thumbprint: thumb.into(), subject: subject.into(), issuer: "CA".into(), not_after: not_after.into(), code_signing, algorithm: String::new() }
     }
 
     #[test]

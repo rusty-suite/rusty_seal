@@ -1,6 +1,6 @@
 use egui::{RichText, Ui};
 use crate::app::AppState;
-use crate::cert::{CertBuilder, import_pem, import_der};
+use crate::cert::{CertBuilder, import_file};
 use crate::vault::types::{CertEntry, KeyAlgorithm};
 use crate::ui::theme;
 use chrono::Utc;
@@ -58,6 +58,10 @@ fn show_cert_list(ui: &mut Ui, state: &mut AppState) {
             };
 
             ui.horizontal(|ui| {
+                // Origine à gauche : créé ici, importé PEM ou DER.
+                let badge = state.lang.get(cert.origin.key()).to_string();
+                ui.add_sized([54.0, 18.0], egui::Label::new(RichText::new(badge).small().monospace().color(theme::GRAY)))
+                    .on_hover_text(lang.get("cert.origin_help"));
                 let label = RichText::new(format!("{}", cert.alias))
                     .strong()
                     .color(if selected { theme::GREEN_SOFT } else { egui::Color32::WHITE });
@@ -132,6 +136,25 @@ fn show_cert_detail(ui: &mut Ui, state: &mut AppState, cert: &CertEntry) {
     let now = Utc::now();
 
     ui.label(RichText::new(format!("{}", cert.alias)).size(16.0).strong());
+    // Renommer (les profils qui utilisent ce certificat suivent).
+    ui.horizontal(|ui| {
+        let id = egui::Id::new(("cert_rename", &cert.alias));
+        let mut name: String = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_else(|| cert.alias.clone());
+        ui.add(egui::TextEdit::singleline(&mut name).desired_width(200.0));
+        let changed = name.trim() != cert.alias && !name.trim().is_empty();
+        if ui.add_enabled(changed, egui::Button::new(lang.get("cert.rename"))).clicked() {
+            match state.vault.rename_certificate(&cert.alias, &name) {
+                Ok(()) => {
+                    state.selected_cert = Some(name.trim().to_string());
+                    state.status_msg = Some((lang.get("cert.renamed_ok").to_string(), theme::GREEN));
+                    ui.ctx().data_mut(|d| d.remove::<String>(id));
+                    return;
+                }
+                Err(e) => state.status_msg = Some((e.localized(&state.lang), theme::RED)),
+            }
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(id, name));
+    });
     ui.add_space(4.0);
 
     egui::Grid::new("cert_detail_grid").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
@@ -151,6 +174,10 @@ fn show_cert_detail(ui: &mut Ui, state: &mut AppState, cert: &CertEntry) {
 
         ui.label(RichText::new(lang.get("cert.created")).weak());
         ui.label(cert.created_at.format("%Y-%m-%d").to_string());
+        ui.end_row();
+
+        ui.label(RichText::new(lang.get("cert.origin")).weak());
+        ui.label(lang.get(cert.origin.key()));
         ui.end_row();
 
         if let Some(exp) = cert.expires_at {
@@ -289,22 +316,13 @@ fn show_create_form(ui: &mut Ui, state: &mut AppState) {
             .hint_text("user@example.com"));
         ui.end_row();
 
-        ui.label(lang.get("cert.valid_days"));
-        ui.add(egui::DragValue::new(&mut state.new_cert.valid_days).range(1..=3650));
-        ui.end_row();
+        crate::ui::validity_rows(ui, &lang, &mut state.new_cert);
 
         ui.label(lang.get("cert.algorithm"));
         egui::ComboBox::from_id_salt("algo_combo")
             .selected_text(state.new_cert.algorithm.to_string())
             .show_ui(ui, |ui| {
-                let algos = [
-                    KeyAlgorithm::Ed25519,
-                    KeyAlgorithm::EcdsaP256,
-                    KeyAlgorithm::EcdsaP384,
-                    KeyAlgorithm::Rsa2048,
-                    KeyAlgorithm::Rsa4096,
-                ];
-                for a in algos {
+                for a in KeyAlgorithm::ALL {
                     ui.selectable_value(&mut state.new_cert.algorithm, a.clone(), a.to_string());
                 }
             });
@@ -329,8 +347,9 @@ fn show_create_form(ui: &mut Ui, state: &mut AppState) {
                 country: state.new_cert.country.clone(),
                 email: state.new_cert.email.clone(),
                 valid_days: state.new_cert.valid_days,
+                not_before: state.new_cert.not_before(),
             };
-            let is_rsa = matches!(state.new_cert.algorithm, KeyAlgorithm::Rsa2048 | KeyAlgorithm::Rsa4096);
+            let is_rsa = state.new_cert.algorithm.is_rsa();
             if is_rsa {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let label = format!("{} {}...", lang.get("cert.btn_create"), state.new_cert.algorithm);
@@ -362,6 +381,43 @@ fn show_create_form(ui: &mut Ui, state: &mut AppState) {
     }
 }
 
+/// Importe un fichier de certificat (PEM ou DER, détecté par le contenu) dans le coffre ;
+/// toute erreur (fichier illisible, coffre verrouillé…) est affichée, jamais ignorée.
+fn import_cert_file(state: &mut AppState, path: &std::path::Path) {
+    let lang = state.lang.clone();
+    let alias = if state.import_cert_alias.is_empty() {
+        path.file_stem().unwrap_or_default().to_string_lossy().to_string()
+    } else {
+        state.import_cert_alias.clone()
+    };
+    let result = std::fs::read(path)
+        .map_err(crate::error::AppError::from)
+        .and_then(|bytes| import_file(alias.clone(), &bytes))
+        // Nom déjà pris : « nom (2) », l'existant n'est jamais remplacé.
+        .and_then(|entry| state.vault.add_certificate_unique(entry));
+    match result {
+        Ok(final_alias) => {
+            let msg = if final_alias == alias {
+                lang.get("cert.imported_ok").to_string()
+            } else {
+                lang.fmt("cert.imported_renamed", &[("name", &final_alias)])
+            };
+            let alias = final_alias;
+            state.status_msg = Some((msg, theme::GREEN));
+            state.selected_cert = Some(alias.clone());
+            state.import_cert_alias.clear();
+            state.audit.append(crate::audit::AuditEntry::new(
+                crate::audit::AuditAction::CertImport,
+                "operator".into(), None, None, Some(alias), None, true,
+            )).ok();
+        }
+        Err(e) => {
+            log::warn!("Import de certificat refusé : {}", e.localized(&state.lang));
+            state.status_msg = Some((e.localized(&state.lang), theme::RED));
+        }
+    }
+}
+
 fn show_import_form(ui: &mut Ui, state: &mut AppState) {
     let lang = state.lang.clone();
 
@@ -375,53 +431,19 @@ fn show_import_form(ui: &mut Ui, state: &mut AppState) {
     ui.horizontal(|ui| {
         if ui.button(lang.get("cert.import_pem_btn")).clicked() {
             if let Some(p) = rfd::FileDialog::new()
-                .add_filter("PEM", &["pem", "crt", "cer"])
+                .add_filter(lang.get("cert.import_filter"), &["pem", "crt", "cer", "der"])
                 .pick_file()
             {
-                let cert_pem = std::fs::read_to_string(&p).unwrap_or_default();
-                let alias = if state.import_cert_alias.is_empty() {
-                    p.file_stem().unwrap_or_default().to_string_lossy().to_string()
-                } else {
-                    state.import_cert_alias.clone()
-                };
-                match import_pem(alias.clone(), &cert_pem, None) {
-                    Ok(entry) => {
-                        let _ = state.vault.add_certificate(entry);
-                        state.status_msg = Some((lang.get("cert.imported_ok").to_string(), theme::GREEN));
-                        state.import_cert_alias.clear();
-                        state.audit.append(crate::audit::AuditEntry::new(
-                            crate::audit::AuditAction::CertImport,
-                            "operator".into(), None, None, Some(alias), None, true,
-                        )).ok();
-                    }
-                    Err(e) => state.status_msg = Some((e.localized(&state.lang), theme::RED)),
-                }
+                import_cert_file(state, &p);
             }
         }
 
         if ui.button(lang.get("cert.import_der_btn")).clicked() {
             if let Some(p) = rfd::FileDialog::new()
-                .add_filter("DER", &["cer", "der"])
+                .add_filter(lang.get("cert.import_filter"), &["cer", "der", "crt", "pem"])
                 .pick_file()
             {
-                let der_bytes = std::fs::read(&p).unwrap_or_default();
-                let alias = if state.import_cert_alias.is_empty() {
-                    p.file_stem().unwrap_or_default().to_string_lossy().to_string()
-                } else {
-                    state.import_cert_alias.clone()
-                };
-                match import_der(alias.clone(), &der_bytes, None) {
-                    Ok(entry) => {
-                        let _ = state.vault.add_certificate(entry);
-                        state.status_msg = Some((lang.get("cert.imported_ok").to_string(), theme::GREEN));
-                        state.import_cert_alias.clear();
-                        state.audit.append(crate::audit::AuditEntry::new(
-                            crate::audit::AuditAction::CertImport,
-                            "operator".into(), None, None, Some(alias), None, true,
-                        )).ok();
-                    }
-                    Err(e) => state.status_msg = Some((e.localized(&state.lang), theme::RED)),
-                }
+                import_cert_file(state, &p);
             }
         }
     });

@@ -5,6 +5,28 @@ use crate::ui::theme;
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     let lang = state.lang.clone();
 
+    // ── Coffres : dossier des nouveaux coffres ──────────────────────────────
+    ui.group(|ui| {
+        ui.label(RichText::new(lang.get("settings.vaults_title")).strong());
+        ui.label(RichText::new(lang.get("settings.vault_dir_help")).weak().small());
+        let dir = state.vault_default_dir();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(dir.display().to_string()).small().monospace());
+            if ui.small_button(rusty_ui::icons::rich(rusty_ui::icons::phosphor::FOLDER_OPEN, 14.0)).on_hover_text(lang.get("vault.browse")).clicked() {
+                if let Some(d) = rfd::FileDialog::new().set_directory(&dir).pick_folder() {
+                    state.set_vault_dir(Some(d));
+                }
+            }
+            if ui.small_button(rusty_ui::icons::rich(rusty_ui::icons::phosphor::ARROW_SQUARE_OUT, 14.0)).on_hover_text(lang.get("vault.open_folder")).clicked() {
+                crate::app::open_in_file_manager(&dir);
+            }
+            if state.vault_dir.is_some() && ui.small_button(lang.get("settings.vault_dir_reset")).clicked() {
+                state.set_vault_dir(None);
+            }
+        });
+    });
+    ui.add_space(8.0);
+
     // ── Sign output ─────────────────────────────────────────────────────────
     ui.group(|ui| {
         ui.label(RichText::new(lang.get("settings.sign_output")).strong());
