@@ -180,6 +180,35 @@ pub fn list_store() -> Result<Vec<StoreCert>, String> {
     return Err("Windows".into());
 }
 
+/// Jours avant l'expiration à partir desquels le renouvellement est signalé.
+pub const EXPIRY_WARNING_DAYS: i64 = 30;
+
+/// Certificat renouvelé pour un profil du magasin Windows : même titulaire (sujet), autre
+/// empreinte, encore valable, le plus récent. Au renouvellement, le fournisseur écrit un
+/// nouveau certificat sur la clé matérielle (nouvelle empreinte) : le profil pointe encore
+/// vers l'ancien, introuvable ou expiré ; ce certificat le remplace en un clic.
+/// `today` : date du jour au format ISO (`AAAA-MM-JJ`).
+pub fn renewal_for<'a>(profile: &KeyProfile, store: &'a [StoreCert], today: &str) -> Option<&'a StoreCert> {
+    let KeySource::WindowsStore { thumbprint } = &profile.source else { return None };
+    let subject = profile.subject.trim();
+    if subject.is_empty() {
+        return None;
+    }
+    store
+        .iter()
+        .filter(|c| !c.thumbprint.eq_ignore_ascii_case(thumbprint))
+        .filter(|c| c.subject.trim().eq_ignore_ascii_case(subject))
+        .filter(|c| c.not_after.get(..10).unwrap_or(&c.not_after) >= today)
+        // Usage « signature de code » d'abord, puis la date de fin la plus lointaine.
+        .max_by(|a, b| (a.code_signing, &a.not_after).cmp(&(b.code_signing, &b.not_after)))
+}
+
+/// Jours restants avant `not_after` (ISO 8601), ou None si la date est illisible.
+pub fn days_left(not_after: &str, today: chrono::NaiveDate) -> Option<i64> {
+    let end = chrono::NaiveDate::parse_from_str(not_after.get(..10)?, "%Y-%m-%d").ok()?;
+    Some((end - today).num_days())
+}
+
 /// Vérifie que la clé est là et utilisable, sans rien signer.
 pub fn check(profile: &KeyProfile, password: &str) -> Availability {
     #[cfg(windows)]
@@ -211,6 +240,36 @@ pub fn algorithm_of(cert_der: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cert(thumb: &str, subject: &str, not_after: &str, code_signing: bool) -> StoreCert {
+        StoreCert { thumbprint: thumb.into(), subject: subject.into(), issuer: "CA".into(), not_after: not_after.into(), code_signing }
+    }
+
+    #[test]
+    fn renewed_certificate_is_found() {
+        let p = KeyProfile::new("Clé".into(), KeySource::WindowsStore { thumbprint: "AAA".into() }, "CN=Open Source Dev".into());
+        let store = vec![
+            cert("AAA", "CN=Open Source Dev", "2026-01-01T00:00:00", true),
+            cert("BBB", "CN=Open Source Dev", "2027-06-01T00:00:00", true),
+            cert("CCC", "CN=Open Source Dev", "2028-01-01T00:00:00", false),
+            cert("DDD", "CN=Quelqu'un d'autre", "2029-01-01T00:00:00", true),
+            cert("EEE", "CN=Open Source Dev", "2025-01-01T00:00:00", true),
+        ];
+        assert_eq!(renewal_for(&p, &store, "2026-12-01").map(|c| c.thumbprint.as_str()), Some("BBB"));
+        // Rien de plus récent : aucun renouvellement proposé.
+        assert!(renewal_for(&p, &store[..1], "2026-12-01").is_none());
+        // Profil PFX : non concerné.
+        let pfx = KeyProfile::new("F".into(), KeySource::PfxFile { path: "a.pfx".into() }, "CN=Open Source Dev".into());
+        assert!(renewal_for(&pfx, &store, "2026-12-01").is_none());
+    }
+
+    #[test]
+    fn days_left_counts_calendar_days() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        assert_eq!(days_left("2026-12-31T23:59:59", today), Some(30));
+        assert_eq!(days_left("2026-11-30", today), Some(-1));
+        assert_eq!(days_left("?", today), None);
+    }
 
     #[test]
     fn profiles_round_trip_without_secret() {
