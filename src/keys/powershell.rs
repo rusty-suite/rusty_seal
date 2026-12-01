@@ -1,30 +1,37 @@
 //! Accès aux clés externes par PowerShell (Windows) : liste du magasin, vérification,
 //! signature. Un seul processus par opération : pour un lot de fichiers, le PIN du jeton
-//! n'est demandé qu'une fois.
-//!
-//! La requête (dont le mot de passe d'un PFX) passe par l'entrée standard, jamais par la
-//! ligne de commande (visible des autres processus) ni par un fichier temporaire.
+//! n'est demandé qu'une fois. Lancement et échange JSON : `crate::ps`.
 
 use super::{Availability, KeyProfile, KeySource, Reason, StoreCert};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde::Deserialize;
-use std::io::Write;
-use std::process::Stdio;
 
-/// Fonctions communes : certificat demandé et sa clé privée.
+/// Fonctions communes : magasin de certificats, certificat demandé et sa clé privée.
+///
+/// Le magasin est lu par l'API .NET `X509Store`, pas par le lecteur `Cert:` de
+/// PowerShell. Ce lecteur dépend d'un module chargé au premier usage ; s'il ne se charge
+/// pas (« Préparation des modules à la première utilisation » interrompue, autre
+/// PowerShell lancé en même temps), la recherche échouait en silence : « certificat
+/// introuvable » alors que la carte est branchée et le certificat bien dans Windows.
 const COMMON: &str = r#"
-# UTF-8 dans les deux sens : sinon PowerShell écrit dans l'ancienne page de code de Windows
-# et les accents (noms, chemins de PFX) arrivent abîmés (« B□nziger »).
-[Console]::InputEncoding = [System.Text.Encoding]::UTF8
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
-$req = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$req = Read-Request
 function Fail($code, $detail) { throw ("RSEAL:" + $code + ":" + $detail) }
+# Certificats « Personnel » : de l'utilisateur d'abord, puis de l'ordinateur.
+function Get-StoreCerts {
+  $all = @()
+  foreach ($loc in 'CurrentUser', 'LocalMachine') {
+    $s = New-Object System.Security.Cryptography.X509Certificates.X509Store('My', $loc)
+    try { $s.Open('ReadOnly, OpenExistingOnly'); $all += @($s.Certificates) } catch {} finally { $s.Close() }
+  }
+  return $all
+}
 function Get-SigningCert($req) {
   if ($req.source -eq 'store') {
-    $c = Get-Item -LiteralPath ('Cert:\CurrentUser\My\' + $req.thumbprint) -ErrorAction SilentlyContinue
-    if (-not $c) { Fail 'NOT_FOUND' $req.thumbprint }
+    $all = Get-StoreCerts
+    $c = $all | Where-Object { $_.Thumbprint -eq $req.thumbprint } | Select-Object -First 1
+    # Détail pour le journal : combien de certificats avec clé privée Windows montre.
+    if (-not $c) { Fail 'NOT_FOUND' ($req.thumbprint + ' ; ' + @($all | Where-Object { $_.HasPrivateKey }).Count + ' certificat(s) avec clé privée visibles') }
     return $c
   }
   if (-not (Test-Path -LiteralPath $req.pfx)) { Fail 'NO_FILE' $req.pfx }
@@ -49,7 +56,7 @@ function Out-Error($e) {
 "#;
 
 const LIST: &str = r#"
-$out = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.HasPrivateKey } | ForEach-Object {
+$out = @(Get-StoreCerts | Where-Object { $_.HasPrivateKey } | ForEach-Object {
   $cs = $false
   foreach ($x in $_.Extensions) {
     if ($x -is [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]) {
@@ -65,7 +72,7 @@ $out = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.HasPrivateKey } 
   } catch {}
   @{ thumbprint = $_.Thumbprint; subject = $_.Subject; issuer = $_.Issuer; not_after = $_.NotAfter.ToUniversalTime().ToString('o'); code_signing = $cs; algorithm = $alg }
 })
-ConvertTo-Json -InputObject $out -Compress -Depth 3
+Write-Reply $out 3
 "#;
 
 const CHECK: &str = r#"
@@ -75,7 +82,7 @@ try {
   $k = Get-SigningKey $c
   $out = @{ ok = $true; cert = [Convert]::ToBase64String($c.RawData); subject = $c.Subject; not_after = $c.NotAfter.ToUniversalTime().ToString('o') }
 } catch { $out = Out-Error $_ }
-ConvertTo-Json -InputObject $out -Compress
+Write-Reply $out
 "#;
 
 /// Signature d'un lot : Authenticode (avec horodatage si possible) ou octets bruts (`.sig`).
@@ -88,14 +95,17 @@ const SIGN: &str = r#"
 # 2. les programmes restants sont signés par UN SEUL appel à signtool (outil de Microsoft,
 #    compatible avec les cartes) : le PIN n'est demandé qu'une fois pour tout le lot.
 function Embedded($path) { try { return [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($path).GetCertHashString() } catch { return '' } }
+# Get-AuthenticodeSignature dépend du module de sécurité de PowerShell : s'il ne se charge
+# pas, la signature déjà relue par .NET (Embedded) reste valable, sans détail d'horodatage.
+function Read-Signature($path) { try { return Get-AuthenticodeSignature -LiteralPath $path } catch { return $null } }
 function Signed($path, $c) {
   if ((Embedded $path) -eq $c.Thumbprint) { return $true }
-  $v = Get-AuthenticodeSignature -LiteralPath $path
-  return ($v.SignerCertificate -and $v.SignerCertificate.Thumbprint -eq $c.Thumbprint)
+  $v = Read-Signature $path
+  return ($v -and $v.SignerCertificate -and $v.SignerCertificate.Thumbprint -eq $c.Thumbprint)
 }
 function Done($path, $via) {
-  $v = Get-AuthenticodeSignature -LiteralPath $path
-  return @{ path = $path; ok = $true; timestamped = [bool]$v.TimeStamperCertificate; status = [string]$v.Status; via = $via }
+  $v = Read-Signature $path
+  return @{ path = $path; ok = $true; timestamped = [bool]($v -and $v.TimeStamperCertificate); status = $(if ($v) { [string]$v.Status } else { '' }); via = $via }
 }
 try {
   $c = Get-SigningCert $req
@@ -156,30 +166,12 @@ try {
   }
   $out = @{ ok = $true; results = @($results) }
 } catch { $out = Out-Error $_ }
-ConvertTo-Json -InputObject $out -Compress -Depth 4
+Write-Reply $out 4
 "#;
 
-/// Lance PowerShell avec `script`, la requête JSON sur l'entrée standard.
+/// Lance PowerShell avec les fonctions communes et `script` (requête JSON en entrée).
 fn run(script: &str, request: &serde_json::Value) -> Result<String, String> {
-    // -EncodedCommand (UTF-16LE en base64) : pas de souci de guillemets dans le script.
-    let full = format!("{COMMON}\n{script}");
-    let utf16: Vec<u8> = full.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let mut child = crate::proc::command("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &B64.encode(utf16)])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("PowerShell : {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(request.to_string().as_bytes()).map_err(|e| e.to_string())?;
-    }
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if stdout.is_empty() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-    }
-    Ok(stdout)
+    crate::ps::run(&format!("{COMMON}\n{script}"), &request.to_string())
 }
 
 fn source_request(profile: &KeyProfile, password: &str) -> serde_json::Value {
@@ -218,8 +210,14 @@ pub fn check(profile: &KeyProfile, password: &str) -> Availability {
             Ok(cert_der) => Availability::Ready { cert_der, subject: r.subject, not_after: r.not_after },
             Err(e) => Availability::Unavailable { reason: Reason::Other, detail: e.to_string() },
         },
-        Ok(r) => Availability::Unavailable { reason: Reason::from_code(&r.code), detail: r.detail },
-        Err(e) => Availability::Unavailable { reason: Reason::Other, detail: e },
+        Ok(r) => {
+            log::warn!("Clé « {} » indisponible : {} {}", profile.name, r.code, r.detail);
+            Availability::Unavailable { reason: Reason::from_code(&r.code), detail: r.detail }
+        }
+        Err(e) => {
+            log::warn!("Clé « {} » : vérification impossible : {e}", profile.name);
+            Availability::Unavailable { reason: Reason::Other, detail: e }
+        }
     }
 }
 
