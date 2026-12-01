@@ -67,6 +67,56 @@ fn split_dn(dn: &str) -> Vec<(String, String)> {
     out
 }
 
+/// signtool.exe du kit de développement de Windows (la version la plus récente), ou du PATH.
+pub fn find_signtool() -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for base in ["ProgramFiles(x86)", "ProgramFiles"] {
+        let Some(pf) = std::env::var_os(base) else { continue };
+        let bin = PathBuf::from(pf).join(r"Windows Kits\10\bin");
+        if let Ok(entries) = std::fs::read_dir(&bin) {
+            for e in entries.flatten() {
+                for arch in ["x64", "x86"] {
+                    let p = e.path().join(arch).join("signtool.exe");
+                    if p.is_file() {
+                        found.push(p);
+                    }
+                }
+            }
+        }
+        let direct = bin.join(r"x64\signtool.exe");
+        if direct.is_file() {
+            found.push(direct);
+        }
+    }
+    // Dossiers de version (10.0.19041.0…) triés : le plus récent en dernier.
+    found.sort();
+    found.pop().or_else(|| {
+        std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join("signtool.exe")).find(|p| p.is_file()))
+    })
+}
+
+/// Logiciels qui déverrouillent une clé de signature (carte, signature en ligne), installés
+/// sur cet ordinateur : (nom affiché, programme).
+pub fn key_software() -> Vec<(String, PathBuf)> {
+    let candidates: &[(&str, &str)] = &[
+        ("proCertum CardManager", r"Certum\proCertum CardManager\proCertumCardManager.exe"),
+        ("SimplySign Desktop", r"Certum\SimplySign Desktop\SimplySignDesktop.exe"),
+        ("SafeNet Authentication Client", r"SafeNet\Authentication\SAC\x64\SACTools.exe"),
+    ];
+    let mut out = Vec::new();
+    for (name, rel) in candidates {
+        for base in ["ProgramFiles(x86)", "ProgramFiles"] {
+            if let Some(pf) = std::env::var_os(base) {
+                let p = PathBuf::from(pf).join(rel);
+                if p.is_file() && !out.iter().any(|(n, _): &(String, PathBuf)| n == name) {
+                    out.push((name.to_string(), p));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Certificat émis par Certum (Asseco) : carte cryptographique (proCertum CardManager) ou
 /// signature en ligne SimplySign (carte virtuelle). Les deux passent par le magasin Windows.
 pub fn is_certum(issuer: &str) -> bool {

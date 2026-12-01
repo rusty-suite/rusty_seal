@@ -21,6 +21,7 @@ mod profile;
 mod signing;
 mod ui;
 mod vault;
+mod viewer;
 mod workdir;
 
 use app::{AppState, RustySealApp};

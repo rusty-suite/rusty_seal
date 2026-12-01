@@ -9,6 +9,16 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 ## [Non publié]
 
 ### Ajouté
+- Lecteur de certificats (nouvelle section) : un ou plusieurs fichiers choisis ou glissés ; pour chacun, état de la signature Authenticode selon Windows, signataire et horodatage, signature `.sig` vérifiée, ou certificats d'un fichier .cer / .crt / .pem / .der (titulaire, émetteur, validité, type de clé, empreinte SHA-256).
+- Clé verrouillée ou introuvable : bouton pour ouvrir son logiciel (proCertum CardManager, SimplySign Desktop, SafeNet), puis nouvelle vérification automatique pendant une minute.
+
+### Corrigé
+- Signature avec une clé : un programme n'est plus annoncé « signé » sans l'être. Chaque fichier est relu après la signature (signature intégrée au fichier, signataire = certificat choisi) ; si la signature PowerShell n'aboutit pas (clés sur carte), repli automatique sur signtool de Microsoft, sinon erreur claire.
+
+### Modifié
+- Fenêtre « Signature rapide » refaite avec les composants de la charte (cartes, titres, bandeau, bouton principal) ; l'avertissement « .sig et non Authenticode » ne s'affiche plus quand une clé de signature signe les programmes en Authenticode.
+
+### Ajouté
 - Clés de signature : la clé publique (certificat) d'une clé matérielle, Certum ou PFX peut être conservée dans le coffre, reliée à la clé (bouton « Conserver la clé publique dans le coffre ») ; la clé privée ne quitte jamais la carte.
 
 ### Modifié

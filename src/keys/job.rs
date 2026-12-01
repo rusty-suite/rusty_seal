@@ -205,21 +205,33 @@ mod tests {
         profile.timestamp_url.clear();
         let dir = std::env::temp_dir().join(format!("rseal_job_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (doc, script) = (dir.join("notes.txt"), dir.join("outil.ps1"));
+        let (doc, script, exe) = (dir.join("notes.txt"), dir.join("outil.ps1"), dir.join("programme.exe"));
+        // Vrai programme (copie de l'exécutable de test, non signé comme les programmes de la
+        // suite) : signature Authenticode intégrée au fichier.
+        std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
         std::fs::write(&doc, "contenu").unwrap();
         std::fs::write(&script, "Write-Output 1
 ").unwrap();
         let opts = Options { out_dir: None, overwrite: true, create_copy: false, copy_prefix: "[Signed]".into() };
         let progress = Arc::new(AtomicUsize::new(0));
-        let r = run(&[doc.clone(), script.clone()], &profile, "", SigningMetadata::default(), &opts, &progress, &|r, d| format!("{r:?} {d}"));
+        let r = run(&[doc.clone(), script.clone(), exe.clone()], &profile, "", SigningMetadata::default(), &opts, &progress, &|r, d| format!("{r:?} {d}"));
+        // Relu par Windows avant la suppression du certificat de test : signataire attendu.
+        let seen = crate::viewer::inspect(&[exe.clone(), script.clone()]);
         let del = format!(r"Remove-Item -LiteralPath 'Cert:\CurrentUser\My\{thumb}'");
         crate::proc::command("powershell").args(["-NoProfile", "-Command", &del]).output().unwrap();
         assert!(r.errors.is_empty(), "{:?}", r.errors);
-        assert_eq!(r.ok_count, 2);
+        assert_eq!(r.ok_count, 3);
+        for (path, found) in &seen {
+            match found {
+                crate::viewer::FileCerts::Authenticode { signer: Some(c), .. } => {
+                    assert!(c.subject.contains("Rusty Seal job test"), "{path:?} : {}", c.subject);
+                }
+                other => panic!("{path:?} non signé : {other:?}"),
+            }
+        }
         let v = crate::signing::verify_signature(&doc, &crate::signing::sig_path_for(&doc)).unwrap();
         assert!(v.is_valid(), "{}", v.message());
         assert!(std::fs::read_to_string(&script).unwrap().contains("SIG # Begin signature block"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }
-
