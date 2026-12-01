@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.10.0] - 2026-12-01
+
 ### Ajouté
 - Mode terminal : `rusty_seal sign --key "<clé>" <fichiers...>` signe tout un lot avec une clé de signature (un seul PIN), relit chaque fichier (signataire, horodatage) et renvoie un code de sortie ; aussi `verify <fichiers...>` et `list-keys`. Options `--no-timestamp` / `--timestamp <url>`, mot de passe PFX par la variable `RUSTY_SEAL_PFX_PASSWORD`.
 - Signature rapide : après la signature, une carte par fichier avec le certificat relu dans le fichier (titulaire, émetteur, validité, type de clé, empreinte, horodatage).
