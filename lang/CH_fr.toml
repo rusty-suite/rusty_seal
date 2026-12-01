@@ -443,6 +443,7 @@ fingerprint = "Empreinte SHA-256"
 full_names = "Noms complets"
 
 [cli]
+key_ready = "Disponible"
 usage = "Utilisation :\n  rusty_seal sign --key \"<clé>\" [--no-timestamp | --timestamp <url>] <fichiers...>\n  rusty_seal verify <fichiers...>\n  rusty_seal list-keys\nMot de passe d'une clé PFX : variable RUSTY_SEAL_PFX_PASSWORD."
 no_keys = "Aucune clé de signature. Ajoutez-en une dans Profils → Clés de signature."
 missing_file = "Fichier introuvable : {file}"

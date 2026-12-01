@@ -79,10 +79,24 @@ fn list_keys(workdir: &Path, lang: &Lang) -> i32 {
         println!("{}", lang.get("cli.no_keys"));
         return 1;
     }
+    // Chaque clé est vérifiée comme avant une signature (sans PIN : le PIN n'est demandé
+    // qu'au moment de signer). Un PFX demande son mot de passe : seule sa présence compte.
     for p in &profiles {
-        println!("{}  —  {}", p.name, keys::common_name(&p.subject));
+        // Titulaire relu dans Windows quand la clé répond (le nom enregistré a pu être abîmé
+        // par une ancienne version).
+        let (subject, state) = match keys::check(p, &pfx_password(p)) {
+            keys::Availability::Ready { subject, .. } => (subject, lang.get("cli.key_ready").to_string()),
+            keys::Availability::Unavailable { reason, detail } => (p.subject.clone(), crate::ui::key_panel::reason_text(lang, reason, &detail)),
+        };
+        println!("{}  —  {}
+    {state}", p.name, keys::common_name(&subject));
     }
     0
+}
+
+/// Mot de passe d'une clé PFX (variable d'environnement), vide pour une carte.
+fn pfx_password(profile: &KeyProfile) -> String {
+    if profile.needs_password() { std::env::var(PFX_PASSWORD_ENV).unwrap_or_default() } else { String::new() }
 }
 
 fn sign(rest: &[String], workdir: &Path, lang: &Lang) -> i32 {
@@ -122,7 +136,7 @@ fn sign(rest: &[String], workdir: &Path, lang: &Lang) -> i32 {
         eprintln!("{}", lang.get("cli.windows_only"));
         return 1;
     }
-    let password = if profile.needs_password() { std::env::var(PFX_PASSWORD_ENV).unwrap_or_default() } else { String::new() };
+    let password = pfx_password(&profile);
 
     println!("{}", lang.fmt("cli.signing", &[("n", &files.len().to_string()), ("key", &profile.name)]));
     let opts = keys::job::Options { out_dir: None, overwrite: true, create_copy: false, copy_prefix: String::new() };

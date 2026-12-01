@@ -166,12 +166,10 @@ fn authenticode_signatures(files: &[PathBuf]) -> Vec<(PathBuf, FileCerts)> {
         return Vec::new();
     }
     let script = r#"
-[Console]::InputEncoding = [System.Text.Encoding]::UTF8
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'SilentlyContinue'
 # Sans @() : sous PowerShell 5.1, @(... | ConvertFrom-Json) donne UN élément contenant toute
 # la liste, et chaque fichier n'était jamais lu séparément.
-$files = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$files = Read-Request
 $out = @(foreach ($f in $files) {
   $s = Get-AuthenticodeSignature -LiteralPath $f
   # Signataire écrit dans le fichier d'abord ; sinon celui que donne Windows (catalogue).
@@ -182,24 +180,12 @@ $out = @(foreach ($f in $files) {
      signer = $(if ($signer) { [Convert]::ToBase64String($signer) } else { '' })
      ts = $(if ($s.TimeStamperCertificate) { [Convert]::ToBase64String($s.TimeStamperCertificate.RawData) } else { '' }) }
 })
-ConvertTo-Json -InputObject $out -Compress -Depth 3
+Write-Reply $out 3
 "#;
-    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
     let run = || -> Option<Vec<serde_json::Value>> {
-        use std::io::Write;
-        let mut child = crate::proc::command("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            // Messages de progression de PowerShell (CLIXML) : hors du terminal en mode `verify`.
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .ok()?;
         let list: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
-        child.stdin.take()?.write_all(serde_json::to_string(&list).ok()?.as_bytes()).ok()?;
-        let out = child.wait_with_output().ok()?;
-        serde_json::from_slice(&out.stdout).ok()
+        let reply = crate::ps::run(script, &serde_json::to_string(&list).ok()?).ok()?;
+        serde_json::from_str(&reply).ok()
     };
     let b64 = |v: &serde_json::Value| v.as_str().filter(|s| !s.is_empty()).and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
     run()
