@@ -82,6 +82,36 @@ pub struct CertEntry {
     pub subject_email: String,
     #[zeroize(skip)]
     pub history: Vec<CertHistory>,
+    /// D'où vient le certificat (affiché dans la liste) ; inconnu pour les coffres anciens.
+    #[serde(default)]
+    #[zeroize(skip)]
+    pub origin: CertOrigin,
+}
+
+/// Origine d'un certificat du coffre.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CertOrigin {
+    /// Coffre d'une version précédente : origine non enregistrée.
+    #[default]
+    Unknown,
+    /// Généré par Rusty Seal.
+    Created,
+    /// Importé d'un fichier texte (Base64, « PEM » : .pem, .crt, souvent .cer).
+    Pem,
+    /// Importé d'un fichier binaire (« DER » : .der, souvent .cer).
+    Der,
+}
+
+impl CertOrigin {
+    /// Libellé court de la liste (clé de langue).
+    pub fn key(self) -> &'static str {
+        match self {
+            CertOrigin::Unknown => "cert.origin_unknown",
+            CertOrigin::Created => "cert.origin_created",
+            CertOrigin::Pem => "cert.origin_pem",
+            CertOrigin::Der => "cert.origin_der",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

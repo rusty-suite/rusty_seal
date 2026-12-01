@@ -58,6 +58,10 @@ fn show_cert_list(ui: &mut Ui, state: &mut AppState) {
             };
 
             ui.horizontal(|ui| {
+                // Origine à gauche : créé ici, importé PEM ou DER.
+                let badge = state.lang.get(cert.origin.key()).to_string();
+                ui.add_sized([54.0, 18.0], egui::Label::new(RichText::new(badge).small().monospace().color(theme::GRAY)))
+                    .on_hover_text(lang.get("cert.origin_help"));
                 let label = RichText::new(format!("{}", cert.alias))
                     .strong()
                     .color(if selected { theme::GREEN_SOFT } else { egui::Color32::WHITE });
@@ -132,6 +136,25 @@ fn show_cert_detail(ui: &mut Ui, state: &mut AppState, cert: &CertEntry) {
     let now = Utc::now();
 
     ui.label(RichText::new(format!("{}", cert.alias)).size(16.0).strong());
+    // Renommer (les profils qui utilisent ce certificat suivent).
+    ui.horizontal(|ui| {
+        let id = egui::Id::new(("cert_rename", &cert.alias));
+        let mut name: String = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_else(|| cert.alias.clone());
+        ui.add(egui::TextEdit::singleline(&mut name).desired_width(200.0));
+        let changed = name.trim() != cert.alias && !name.trim().is_empty();
+        if ui.add_enabled(changed, egui::Button::new(lang.get("cert.rename"))).clicked() {
+            match state.vault.rename_certificate(&cert.alias, &name) {
+                Ok(()) => {
+                    state.selected_cert = Some(name.trim().to_string());
+                    state.status_msg = Some((lang.get("cert.renamed_ok").to_string(), theme::GREEN));
+                    ui.ctx().data_mut(|d| d.remove::<String>(id));
+                    return;
+                }
+                Err(e) => state.status_msg = Some((e.localized(&state.lang), theme::RED)),
+            }
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(id, name));
+    });
     ui.add_space(4.0);
 
     egui::Grid::new("cert_detail_grid").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
@@ -151,6 +174,10 @@ fn show_cert_detail(ui: &mut Ui, state: &mut AppState, cert: &CertEntry) {
 
         ui.label(RichText::new(lang.get("cert.created")).weak());
         ui.label(cert.created_at.format("%Y-%m-%d").to_string());
+        ui.end_row();
+
+        ui.label(RichText::new(lang.get("cert.origin")).weak());
+        ui.label(lang.get(cert.origin.key()));
         ui.end_row();
 
         if let Some(exp) = cert.expires_at {
@@ -366,10 +393,17 @@ fn import_cert_file(state: &mut AppState, path: &std::path::Path) {
     let result = std::fs::read(path)
         .map_err(crate::error::AppError::from)
         .and_then(|bytes| import_file(alias.clone(), &bytes))
-        .and_then(|entry| state.vault.add_certificate(entry));
+        // Nom déjà pris : « nom (2) », l'existant n'est jamais remplacé.
+        .and_then(|entry| state.vault.add_certificate_unique(entry));
     match result {
-        Ok(()) => {
-            state.status_msg = Some((lang.get("cert.imported_ok").to_string(), theme::GREEN));
+        Ok(final_alias) => {
+            let msg = if final_alias == alias {
+                lang.get("cert.imported_ok").to_string()
+            } else {
+                lang.fmt("cert.imported_renamed", &[("name", &final_alias)])
+            };
+            let alias = final_alias;
+            state.status_msg = Some((msg, theme::GREEN));
             state.selected_cert = Some(alias.clone());
             state.import_cert_alias.clear();
             state.audit.append(crate::audit::AuditEntry::new(

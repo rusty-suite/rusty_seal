@@ -620,6 +620,7 @@ fn show_vault_location(ui: &mut Ui, state: &mut AppState) {
         } else {
             if ui.button(lang.get("vault.btn_open_existing")).clicked() {
                 if let Some(p) = rfd::FileDialog::new()
+                    .set_directory(state.vault_default_dir())
                     .add_filter(lang.get("vault.file_filter"), &["rsvc"])
                     .pick_file()
                 {

@@ -105,6 +105,7 @@ impl CertBuilder {
             subject_cn: self.common_name,
             subject_email: self.email,
             history: vec![],
+            origin: crate::vault::types::CertOrigin::Created,
         })
     }
 }
@@ -158,6 +159,7 @@ pub fn import_pem(alias: String, pem_text: &str, private_key_pem: Option<&str>) 
         subject_cn,
         subject_email: String::new(),
         history: vec![],
+        origin: crate::vault::types::CertOrigin::Pem,
     })
 }
 
@@ -166,7 +168,9 @@ pub fn import_der(alias: String, der_bytes: &[u8], private_key_der: Option<&[u8]
     let key_pem = private_key_der.map(|d| {
         pem_encode(&Pem::new("PRIVATE KEY", d.to_vec()))
     });
-    import_pem(alias, &pem_text, key_pem.as_deref())
+    let mut entry = import_pem(alias, &pem_text, key_pem.as_deref())?;
+    entry.origin = crate::vault::types::CertOrigin::Der;
+    Ok(entry)
 }
 
 /// Import d'un fichier de certificat quel que soit son encodage : beaucoup de `.cer` sont en
@@ -282,6 +286,9 @@ mod import_tests {
         assert_eq!(from_der.fingerprint, entry.fingerprint);
         assert_eq!(from_pem.fingerprint, entry.fingerprint);
         assert_eq!(from_der.algorithm, KeyAlgorithm::EcdsaP256);
+        assert_eq!(from_der.origin, crate::vault::types::CertOrigin::Der);
+        assert_eq!(from_pem.origin, crate::vault::types::CertOrigin::Pem);
+        assert_eq!(entry.origin, crate::vault::types::CertOrigin::Created);
         assert!(import_file("x".into(), b"pas un certificat").is_err());
     }
 
