@@ -187,7 +187,8 @@ fn show_files(ui: &mut Ui, state: &mut AppState) {
     } else {
         ui.label(Text::Overline.rich(format!("{}  ({})", lang.get("sign.files"), state.sign_files.len())).color(tk::TEXT_SECONDARY));
         rusty_ui::card(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("qs_files_scroll").max_height(200.0).show(ui, |ui| {
+            // Toutes les lignes, sans petite zone qui défile : la page défile.
+            {
                 for (i, f) in state.sign_files.iter().enumerate() {
                     let name = f.file_name().unwrap_or_default().to_string_lossy().to_string();
                     ui.horizontal(|ui| {
@@ -208,7 +209,7 @@ fn show_files(ui: &mut Ui, state: &mut AppState) {
                         });
                     });
                 }
-            });
+            }
         });
     }
     if let Some(i) = remove {
@@ -591,7 +592,26 @@ fn show_done(ui: &mut Ui, state: &mut AppState, signed: usize, skipped: usize) {
         });
         state.quick_sign_inspect_rx = Some(rx);
     }
-    egui::ScrollArea::vertical().id_salt("qs_done_scroll").max_height(420.0).show(ui, |ui| {
+    // Actions juste sous la bannière : toujours visibles, même avec une longue liste.
+    // Alignées à droite : secondaires puis principale (charte 01).
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if rusty_ui::button(ui, lang.get("common.close"), ButtonKind::Primary).clicked() {
+            state.close_requested = true;
+        }
+        if let Some(dir) = pairs.first().and_then(|(t, _)| t.parent()).map(|d| d.to_path_buf()) {
+            if rusty_ui::button(ui, lang.get("common.open_folder"), ButtonKind::Secondary).clicked() {
+                crate::app::open_in_file_manager(&dir);
+            }
+        }
+        if rusty_ui::button(ui, lang.get("common.open_app"), ButtonKind::Secondary).clicked() {
+            state.quick_sign_mode = false;
+        }
+    });
+    ui.add_space(tk::SPACE_4);
+
+    // Une carte par fichier signé, sur toute la hauteur de la page : la page défile
+    // (zone de contenu du kit), pas une petite liste à part.
+    {
         for (target, sig) in &pairs {
             let name = target.file_name().unwrap_or_default().to_string_lossy().to_string();
             let dir = target.parent().map(|p| p.display().to_string()).unwrap_or_default();
@@ -618,23 +638,7 @@ fn show_done(ui: &mut Ui, state: &mut AppState, signed: usize, skipped: usize) {
             });
             ui.add_space(tk::SPACE_2);
         }
-    });
-
-    ui.add_space(tk::SPACE_4);
-    // Actions alignées à droite : secondaires puis principale (charte 01).
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if rusty_ui::button(ui, lang.get("common.close"), ButtonKind::Primary).clicked() {
-            state.close_requested = true;
-        }
-        if let Some(dir) = pairs.first().and_then(|(t, _)| t.parent()).map(|d| d.to_path_buf()) {
-            if rusty_ui::button(ui, lang.get("common.open_folder"), ButtonKind::Secondary).clicked() {
-                crate::app::open_in_file_manager(&dir);
-            }
-        }
-        if rusty_ui::button(ui, lang.get("common.open_app"), ButtonKind::Secondary).clicked() {
-            state.quick_sign_mode = false;
-        }
-    });
+    }
 }
 
 /// Detects cert/file incompatibility and shows an actionable warning block.
