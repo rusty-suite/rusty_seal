@@ -16,10 +16,9 @@ mod cli;
 mod error;
 mod i18n;
 mod keys;
-mod proc;
-// PowerShell (clés, lecteur de certificats) : Windows seulement.
 #[cfg(windows)]
-mod ps;
+mod native;
+mod proc;
 mod safe_io;
 mod profile;
 mod signing;

@@ -373,25 +373,13 @@ fn gz_decompress(data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Coffre lisible par ce compte seulement (héritage des droits coupé), par l'API de
+/// sécurité de Windows : lancer `icacls` faisait réagir les antivirus.
 #[cfg(target_os = "windows")]
 fn set_vault_permissions(path: &Path) {
-    let domain = std::env::var("USERDOMAIN").unwrap_or_default();
-    let user = std::env::var("USERNAME").unwrap_or_default();
-    if user.is_empty() { return; }
-    let identity = if domain.is_empty() {
-        user
-    } else {
-        format!("{}\\{}", domain, user)
-    };
-    crate::proc::command("icacls")
-        .args([
-            path.to_string_lossy().as_ref(),
-            "/inheritance:r",
-            "/grant:r",
-            &format!("{}:(F)", identity),
-        ])
-        .output()
-        .ok();
+    if let Err(e) = crate::native::acl::restrict_to_current_user(path) {
+        log::warn!("Droits du coffre non restreints (erreur Windows {e})");
+    }
 }
 
 #[cfg(not(target_os = "windows"))]

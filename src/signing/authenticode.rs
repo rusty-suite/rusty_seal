@@ -3,11 +3,9 @@ use std::path::Path;
 #[cfg(target_os = "windows")]
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 
-/// Sortie de PowerShell en UTF-8 : sinon les accents (nom du signataire) arrivent abîmés.
-// Utilisée seulement par le code Windows (un avertissement « jamais utilisé » fait planter
-// rustc 1.94 sous Linux).
-#[cfg_attr(not(windows), allow(dead_code))]
-const UTF8_OUTPUT: &str = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8";
+/// Serveur d'horodatage des scripts signés avec un certificat du coffre.
+#[cfg(target_os = "windows")]
+const TIMESTAMP_URL: &str = "http://timestamp.digicert.com";
 #[cfg(target_os = "windows")]
 use pem::parse as pem_parse;
 
@@ -50,28 +48,27 @@ pub fn check_authenticode_compat(cert: &CertEntry) -> Result<()> {
     Ok(())
 }
 
-/// Signs a PowerShell script file using Windows Authenticode via PowerShell.
-/// The signature is embedded directly in the script file (in-place).
+/// Signs a PowerShell script file with Windows Authenticode (embedded, in-place), by the
+/// Windows signing API (`crate::native::crypt`): the key is loaded in memory only, never
+/// written to disk nor added to the Windows store, and no PowerShell is launched.
 #[cfg(target_os = "windows")]
 pub fn sign_script(file_path: &Path, cert: &CertEntry) -> Result<()> {
+    use crate::native::crypt;
     check_authenticode_compat(cert)?;
-
     let pfx_bytes = build_pfx(cert)?;
-
-    // Write PFX to a temp file to avoid command-line length limits
-    let pfx_path = std::env::temp_dir().join(format!(
-        "rseal_{}.pfx",
-        uuid::Uuid::new_v4().simple()
-    ));
-
-    std::fs::write(&pfx_path, &pfx_bytes)
-        .map_err(|e| AppError::Signing(format!("Temp file: {}", e)))?;
-
-    let result = run_powershell_sign(file_path, &pfx_path);
-
-    std::fs::remove_file(&pfx_path).ok();
-
-    result
+    let pfx = crypt::open_pfx(&pfx_bytes, PFX_PASSWORD).map_err(|e| AppError::Signing(format!("PFX: {e:?}")))?;
+    let thumbprint = pfx.cert.thumbprint();
+    // Horodatage d'abord ; serveur injoignable : signature sans horodatage.
+    let outcome = pfx.cert.sign_file(file_path, TIMESTAMP_URL).or_else(|_| pfx.cert.sign_file(file_path, ""));
+    // Signature relue par Windows : seule preuve qu'elle a bien été écrite.
+    let written = rusty_core::signature::read_file(file_path);
+    if written.thumbprint.eq_ignore_ascii_case(&thumbprint) {
+        return Ok(());
+    }
+    match outcome {
+        Err(hr) => Err(AppError::Signing(format!("Authenticode signing failed: {}", crypt::hresult_text(hr)))),
+        Ok(()) => Err(AppError::Signing(format!("Authenticode signing failed: {}", written.status))),
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -81,59 +78,18 @@ pub fn sign_script(_file_path: &Path, _cert: &CertEntry) -> Result<()> {
     ))
 }
 
+/// Mot de passe du PFX éphémère (jamais écrit : il ne protège qu'un tampon en mémoire).
 #[cfg(target_os = "windows")]
-fn run_powershell_sign(file_path: &Path, pfx_path: &Path) -> Result<()> {
-    let file_str = file_path.to_string_lossy().replace('\'', "''");
-    let pfx_str = pfx_path.to_string_lossy().replace('\'', "''");
-
-    // Use -LiteralPath (not -FilePath) so that brackets in the filename
-    // like "[Signed] script.ps1" are not interpreted as PowerShell wildcards.
-    let ps = format!(
-        "$ErrorActionPreference = 'Stop'\n\
-         $pfxBytes = [System.IO.File]::ReadAllBytes('{pfx}')\n\
-         $secPw = ConvertTo-SecureString 'rseal' -AsPlainText -Force\n\
-         $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet\n\
-         $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfxBytes, $secPw, $flags)\n\
-         try {{\n\
-             $result = Set-AuthenticodeSignature -LiteralPath '{file}' -Certificate $cert -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'\n\
-         }} catch {{\n\
-             $result = Set-AuthenticodeSignature -LiteralPath '{file}' -Certificate $cert -HashAlgorithm SHA256\n\
-         }}\n\
-         if ($result) {{ Write-Output $result.Status }} else {{ Write-Output 'Error' }}",
-        pfx = pfx_str,
-        file = file_str
-    );
-
-    let output = crate::proc::command("powershell")
-        .args(["-NonInteractive", "-NoProfile", "-Command", &format!("{UTF8_OUTPUT}\n{ps}")])
-        .output()
-        .map_err(|e| AppError::Signing(format!("PowerShell unavailable: {}", e)))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(AppError::Signing(format!(
-            "Authenticode signing failed: {}",
-            stderr.trim()
-        )));
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .to_string();
-
-    match stdout.as_str() {
-        // Valid = cert is trusted, UnknownError = self-signed (not in trusted store).
-        // Both mean the signature WAS embedded in the file - that's what we want.
-        "Valid" | "UnknownError" => Ok(()),
-        "NotSupportedFileFormat" => Err(AppError::Signing(
-            "File format not supported for Authenticode".into(),
-        )),
-        other => Err(AppError::Signing(format!("Authenticode signing failed: {}", other))),
-    }
-}
+const PFX_PASSWORD: &str = "rseal";
 
 #[cfg(target_os = "windows")]
 fn build_pfx(cert: &CertEntry) -> Result<Vec<u8>> {
+    build_pfx_with(cert, PFX_PASSWORD)
+}
+
+/// PFX (certificat et clé du coffre) protégé par `password`.
+#[cfg(target_os = "windows")]
+pub(crate) fn build_pfx_with(cert: &CertEntry, password: &str) -> Result<Vec<u8>> {
     let key_der = B64.decode(&cert.private_key_pkcs8_der_b64)
         .map_err(|e| AppError::Signing(format!("Key decode: {}", e)))?;
 
@@ -141,40 +97,22 @@ fn build_pfx(cert: &CertEntry) -> Result<Vec<u8>> {
         .map_err(|e| AppError::Signing(format!("Cert PEM: {}", e)))?
         .into_contents();
 
-    let pfx = p12::PFX::new(&cert_der, &key_der, None, "rseal", &cert.alias)
+    let pfx = p12::PFX::new(&cert_der, &key_der, None, password, &cert.alias)
         .ok_or_else(|| AppError::Signing("errors.pfx_build".into()))?;
 
     Ok(pfx.to_der())
 }
 
-/// Verifies a PowerShell/Authenticode-signed script file via PowerShell.
-/// Returns (is_valid, status_str, signer_subject, timestamp_subject).
+/// Verifies an Authenticode-signed file through Windows (WinTrust, via the kit).
+/// Returns (is_valid, status_str, signer_subject, timestamp_subject). A signature from a
+/// certificate Windows does not trust (self-signed vault certificate) is still a valid
+/// signature of the file: `NotTrusted` counts as valid, `HashMismatch` never does.
 #[cfg(target_os = "windows")]
 pub fn verify_script(file_path: &Path) -> Result<(bool, String, String, String)> {
-    let file_str = file_path.to_string_lossy().replace('\'', "''");
-    // Use -LiteralPath so brackets in filenames are not treated as wildcards.
-    let ps = format!(
-        "$sig = Get-AuthenticodeSignature -LiteralPath '{file}'\n\
-         $status = $sig.Status.ToString()\n\
-         $subject = if ($sig.SignerCertificate) {{ $sig.SignerCertificate.Subject }} else {{ '' }}\n\
-         $ts = if ($sig.TimeStamperCertificate) {{ $sig.TimeStamperCertificate.Subject }} else {{ '' }}\n\
-         Write-Output \"$status`t$subject`t$ts\"",
-        file = file_str
-    );
-
-    let output = crate::proc::command("powershell")
-        .args(["-NonInteractive", "-NoProfile", "-Command", &format!("{UTF8_OUTPUT}\n{ps}")])
-        .output()
-        .map_err(|e| AppError::Signing(format!("PowerShell unavailable: {}", e)))?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let parts: Vec<&str> = stdout.splitn(3, '\t').collect();
-    let status = parts.first().copied().unwrap_or("").to_string();
-    let subject = parts.get(1).copied().unwrap_or("").to_string();
-    let timestamp = parts.get(2).copied().unwrap_or("").to_string();
-
-    let is_valid = matches!(status.as_str(), "Valid" | "UnknownError");
-    Ok((is_valid, status, subject, timestamp))
+    let s = rusty_core::signature::read_file(file_path);
+    let subject = |der: &Option<Vec<u8>>| der.as_deref().and_then(crate::native::crypt::Cert::from_der).map(|c| c.subject()).unwrap_or_default();
+    let is_valid = matches!(s.status.as_str(), "Valid" | "NotTrusted");
+    Ok((is_valid, s.status.clone(), subject(&s.signer_der), subject(&s.timestamp_der)))
 }
 
 #[cfg(not(target_os = "windows"))]

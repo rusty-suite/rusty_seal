@@ -165,7 +165,7 @@ fn do_sign(message: &[u8], cert: &CertEntry) -> Result<Vec<u8>> {
     }
 }
 
-fn do_verify(message: &[u8], sig: &[u8], cert_pem: &str, algorithm: &str) -> Result<()> {
+pub(crate) fn do_verify(message: &[u8], sig: &[u8], cert_pem: &str, algorithm: &str) -> Result<()> {
     use x509_parser::prelude::*;
 
     if cert_pem.is_empty() {

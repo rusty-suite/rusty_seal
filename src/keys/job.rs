@@ -119,12 +119,12 @@ pub fn run(
     // 3. Signature du lot par Windows.
     #[cfg(windows)]
     {
-        use super::powershell::{sign, Item};
+        use super::native::{sign, Item};
         let items: Vec<Item> = prepared
             .iter()
             .map(|p| match p {
                 Prepared::Authenticode { target, .. } => Item::Authenticode(target.clone()),
-                Prepared::Sidecar { target, sig, .. } => Item::Data(target.clone(), sig.canonical_message()),
+                Prepared::Sidecar { sig, .. } => Item::Data(sig.canonical_message()),
             })
             .collect();
         match sign(profile, password, &items) {
@@ -196,16 +196,16 @@ mod tests {
     use super::*;
     use crate::keys::{KeyProfile, KeySource};
 
-    /// Bout en bout avec un certificat de test du magasin (créé puis supprimé) : lot
-    /// mixte, `.sig` vérifié par Rusty Seal, script signé Authenticode. Modifie le
-    /// magasin de l'utilisateur : `cargo test -- --ignored job_end_to_end`.
+    /// Bout en bout avec une clé PFX de test (chargée en mémoire, rien n'est ajouté au
+    /// magasin de Windows) : lot mixte, `.sig` vérifié par Rusty Seal, script et programme
+    /// signés Authenticode.
     #[test]
-    #[ignore]
     fn job_end_to_end() {
-        let mk = r#"$c = New-SelfSignedCertificate -Subject 'CN=Rusty Seal job test' -Type CodeSigningCert -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm RSA -KeyLength 3072; $c.Thumbprint"#;
-        let out = crate::proc::command("powershell").args(["-NoProfile", "-Command", mk]).output().unwrap();
-        let thumb = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        let mut profile = KeyProfile::new("Jeton test".into(), KeySource::WindowsStore { thumbprint: thumb.clone() }, String::new());
+        let keydir = tempfile::tempdir().unwrap();
+        let entry = crate::cert::CertBuilder { alias: "job".into(), algorithm: crate::vault::types::KeyAlgorithm::Rsa3072, common_name: "Rusty Seal job test".into(), valid_days: 30, ..Default::default() }.build().unwrap();
+        let pfx = keydir.path().join("cle.pfx");
+        std::fs::write(&pfx, crate::signing::authenticode::build_pfx_with(&entry, "secret").unwrap()).unwrap();
+        let mut profile = KeyProfile::new("Jeton test".into(), KeySource::PfxFile { path: pfx }, String::new());
         profile.timestamp_url.clear();
         let dir = std::env::temp_dir().join(format!("rseal_job_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -218,11 +218,8 @@ mod tests {
 ").unwrap();
         let opts = Options { out_dir: None, overwrite: true, create_copy: false, copy_prefix: "[Signed]".into() };
         let progress = Arc::new(AtomicUsize::new(0));
-        let r = run(&[doc.clone(), script.clone(), exe.clone()], &profile, "", SigningMetadata::default(), &opts, &progress, &|r, d| format!("{r:?} {d}"));
-        // Relu par Windows avant la suppression du certificat de test : signataire attendu.
+        let r = run(&[doc.clone(), script.clone(), exe.clone()], &profile, "secret", SigningMetadata::default(), &opts, &progress, &|r, d| format!("{r:?} {d}"));
         let seen = crate::viewer::inspect(&[exe.clone(), script.clone()]);
-        let del = format!(r"Remove-Item -LiteralPath 'Cert:\CurrentUser\My\{thumb}'");
-        crate::proc::command("powershell").args(["-NoProfile", "-Command", &del]).output().unwrap();
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert_eq!(r.ok_count, 3);
         for (path, found) in &seen {

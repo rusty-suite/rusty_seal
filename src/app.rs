@@ -94,16 +94,11 @@ impl AppState {
     }
 }
 
-/// Ouvre un dossier dans l'explorateur de fichiers du système.
+/// Ouvre un dossier dans l'explorateur de fichiers du système (par le kit : sous Windows,
+/// `ShellExecuteW` comme un double-clic, sans lancer `explorer.exe`).
 pub fn open_in_file_manager(dir: &std::path::Path) {
-    #[cfg(target_os = "windows")]
-    let program = "explorer";
-    #[cfg(target_os = "macos")]
-    let program = "open";
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let program = "xdg-open";
     let _ = std::fs::create_dir_all(dir);
-    crate::proc::command(program).arg(dir).spawn().ok();
+    rusty_ui::open_path(&dir.to_string_lossy());
 }
 
 pub fn today_iso() -> String {

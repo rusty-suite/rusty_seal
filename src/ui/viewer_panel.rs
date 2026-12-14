@@ -74,7 +74,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut AppState) {
                         "Valid" => (Tone::Success, "viewer.auth_valid"),
                         "NotSigned" => (Tone::Warning, "viewer.auth_not_signed"),
                         "HashMismatch" => (Tone::Error, "viewer.auth_mismatch"),
-                        "UnknownError" if signer.is_some() => (Tone::Warning, "viewer.auth_untrusted"),
+                        "NotTrusted" if signer.is_some() => (Tone::Warning, "viewer.auth_untrusted"),
                         _ => (Tone::Error, "viewer.auth_invalid"),
                     };
                     let detail = (!message.trim().is_empty()).then_some(message.as_str());
