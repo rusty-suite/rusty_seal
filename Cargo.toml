@@ -1,6 +1,6 @@
 [package]
 name = "rusty_seal"
-version = "0.10.4"
+version = "0.10.5"
 edition = "2021"
 description = "Binary signing and certificate management — Rusty Suite"
 license = "GPL-3.0-or-later"
@@ -14,8 +14,8 @@ path = "src/main.rs"
 eframe = { version = "0.31", default-features = true }
 egui = "0.31"
 # Charte Rusty Suite : thème, composants, logo, langues, mise à jour (version épinglée)
-rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.14.0" }
-rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.14.0" }
+rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.26.0" }
+rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.26.0" }
 log = "0.4"
 rfd = "0.15"
 
@@ -71,8 +71,13 @@ anyhow = "1.0"
 # Icon / image decoding
 image = { version = "0.25", default-features = false, features = ["png"] }
 
-# PKCS#12 / PFX builder (Authenticode signing via PowerShell)
+# PKCS#12 / PFX builder (vault certificate loaded in memory for Authenticode signing)
 p12 = "0.6"
+
+# API Windows natives (certificats, CNG, signature Authenticode, droits du coffre) : plus
+# aucun lancement de PowerShell ni d'icacls.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_Authorization", "Win32_System_Threading"] }
 
 [profile.release]
 opt-level = 3

@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.10.5] - 2026-12-14
+
+### Modifié
+- Plus aucun lancement de PowerShell ni d'`icacls` (les antivirus y voient un comportement suspect). Liste du magasin de certificats, vérification d'une clé, signature Authenticode (programmes et scripts) et signature des `.sig` passent par l'API de Windows (CryptoAPI, CNG, SignerSignEx2). Un fichier PFX est chargé en mémoire seulement : sa clé n'est jamais écrite sur le disque ni ajoutée au magasin. Une clé du magasin (carte, jeton) signe toujours les programmes d'un lot par un seul appel à `signtool` quand il est installé.
+- Lecteur de certificats et vérification des scripts : signatures lues par WinTrust (kit). Un certificat non approuvé par Windows s'affiche « non approuvé » comme avant.
+- Droits du coffre réservés au compte courant par l'API de sécurité de Windows ; « Ouvrir le dossier » passe par le kit (`ShellExecuteW`) au lieu de lancer `explorer`.
+- Kit Rusty Suite v0.26.0.
+
 ## [0.10.4] - 2026-12-04
 
 ### Modifié
