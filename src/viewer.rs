@@ -126,7 +126,7 @@ fn sidecar(path: &Path) -> Option<FileCerts> {
     Some(FileCerts::Sidecar { signer, signed_at: file.signed_at.format("%Y-%m-%d %H:%M").to_string(), verified })
 }
 
-/// Lit tous les fichiers (un seul appel à Windows pour les signatures Authenticode).
+/// Lit tous les fichiers (signatures Authenticode lues par Windows).
 pub fn inspect(files: &[PathBuf]) -> Vec<(PathBuf, FileCerts)> {
     // Programmes ET scripts (la liste de la signature par clé ; celle du coffre ne couvre
     // que les scripts).
@@ -158,50 +158,18 @@ pub fn inspect(files: &[PathBuf]) -> Vec<(PathBuf, FileCerts)> {
         .collect()
 }
 
-/// Signatures Authenticode selon Windows (`Get-AuthenticodeSignature`), certificats en DER.
+/// Signatures Authenticode intégrées, lues par Windows (WinTrust, via le kit) : aucun
+/// programme externe lancé. L'état reprend les noms de Windows (`Valid`, `NotSigned`,
+/// `HashMismatch`, `NotTrusted`…) ; le message détaille un code d'erreur inconnu.
 #[cfg(windows)]
 fn authenticode_signatures(files: &[PathBuf]) -> Vec<(PathBuf, FileCerts)> {
-    use base64::Engine as _;
-    if files.is_empty() {
-        return Vec::new();
-    }
-    let script = r#"
-$ErrorActionPreference = 'SilentlyContinue'
-# Sans @() : sous PowerShell 5.1, @(... | ConvertFrom-Json) donne UN élément contenant toute
-# la liste, et chaque fichier n'était jamais lu séparément.
-$files = Read-Request
-$out = @(foreach ($f in $files) {
-  $s = Get-AuthenticodeSignature -LiteralPath $f
-  # Signataire écrit dans le fichier d'abord ; sinon celui que donne Windows (catalogue).
-  $e = $null
-  try { $e = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 ([System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($f)) } catch {}
-  $signer = if ($e) { $e.RawData } elseif ($s.SignerCertificate) { $s.SignerCertificate.RawData } else { $null }
-  @{ path = $f; status = [string]$s.Status; message = [string]$s.StatusMessage
-     signer = $(if ($signer) { [Convert]::ToBase64String($signer) } else { '' })
-     ts = $(if ($s.TimeStamperCertificate) { [Convert]::ToBase64String($s.TimeStamperCertificate.RawData) } else { '' }) }
-})
-Write-Reply $out 3
-"#;
-    let run = || -> Option<Vec<serde_json::Value>> {
-        let list: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
-        let reply = crate::ps::run(script, &serde_json::to_string(&list).ok()?).ok()?;
-        serde_json::from_str(&reply).ok()
-    };
-    let b64 = |v: &serde_json::Value| v.as_str().filter(|s| !s.is_empty()).and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
-    run()
-        .unwrap_or_default()
+    files
         .iter()
-        .filter_map(|v| {
-            let path = PathBuf::from(v["path"].as_str()?);
-            Some((
-                path,
-                FileCerts::Authenticode {
-                    status: v["status"].as_str().unwrap_or("").to_string(),
-                    message: v["message"].as_str().unwrap_or("").to_string(),
-                    signer: b64(&v["signer"]).and_then(|d| info_from_der(&d)),
-                    timestamp: b64(&v["ts"]).and_then(|d| info_from_der(&d)),
-                },
-            ))
+        .map(|f| {
+            let s = rusty_core::signature::read_file(f);
+            let message = if s.status.starts_with("0x") { s.status.clone() } else { String::new() };
+            let info = |der: &Option<Vec<u8>>| der.as_deref().filter(|d| !d.is_empty()).and_then(info_from_der);
+            (f.clone(), FileCerts::Authenticode { signer: info(&s.signer_der), timestamp: info(&s.timestamp_der), status: s.status, message })
         })
         .collect()
 }

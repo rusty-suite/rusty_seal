@@ -18,7 +18,7 @@
 
 pub mod job;
 #[cfg(windows)]
-mod powershell;
+mod native;
 
 use crate::vault::types::SigningMetadata;
 use serde::{Deserialize, Serialize};
@@ -263,7 +263,7 @@ impl Reason {
         }
     }
 
-    /// Code renvoyé par le script PowerShell.
+    /// Code d'erreur (`NOT_FOUND`, `PIN_…`) renvoyé par la signature native (`native.rs`).
     pub fn from_code(code: &str) -> Self {
         match code {
             "NOT_FOUND" => Self::NotFound,
@@ -283,7 +283,7 @@ impl Reason {
 /// ceux de signature de code en premier.
 pub fn list_store() -> Result<Vec<StoreCert>, String> {
     #[cfg(windows)]
-    return powershell::list_store();
+    return native::list_store();
     #[cfg(not(windows))]
     return Err("Windows".into());
 }
@@ -320,7 +320,7 @@ pub fn days_left(not_after: &str, today: chrono::NaiveDate) -> Option<i64> {
 /// Vérifie que la clé est là et utilisable, sans rien signer.
 pub fn check(profile: &KeyProfile, password: &str) -> Availability {
     #[cfg(windows)]
-    return powershell::check(profile, password);
+    return native::check(profile, password);
     #[cfg(not(windows))]
     {
         let _ = (profile, password);

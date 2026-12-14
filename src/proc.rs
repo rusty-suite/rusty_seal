@@ -1,5 +1,7 @@
 // =============================================================================
-// Lancement de processus externes (powershell, reg, icacls, explorer...)
+// Lancement de processus externes (signtool, relance de Rusty Seal). Aucun outil du
+// système (PowerShell, icacls, explorer…) : leur lancement fait réagir les antivirus,
+// les API natives les remplacent (`crate::native`).
 //
 // Point unique pour créer une commande : sous Windows, l'application étant en
 // sous-système « windows » (sans console), chaque processus enfant console ouvrirait
