@@ -1,6 +1,6 @@
 [package]
 name = "rusty_seal"
-version = "0.10.5"
+version = "0.11.0"
 edition = "2021"
 description = "Binary signing and certificate management — Rusty Suite"
 license = "GPL-3.0-or-later"
