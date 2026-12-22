@@ -14,6 +14,7 @@ mod audit;
 mod cert;
 mod cli;
 mod error;
+mod explorer;
 mod i18n;
 mod keys;
 #[cfg(windows)]
@@ -38,6 +39,17 @@ use vault::Vault;
 const ICON_PNG: &[u8] = include_bytes!("../assets/img/logo-app-256.png");
 
 /// Fichiers passés après `--sign` (clic droit « Signer avec Rusty Seal »).
+/// Coffre passé en argument (double-clic sur un fichier `.rsvc` de l'explorateur) :
+/// le premier argument qui n'est pas une option et finit par `.rsvc`, hors liste `--sign`.
+pub fn parse_vault_arg(args: &[String]) -> Option<PathBuf> {
+    if args.iter().any(|a| a == "--sign") {
+        return None;
+    }
+    args.iter()
+        .find(|a| !a.starts_with("--") && std::path::Path::new(a).extension().is_some_and(|e| e.eq_ignore_ascii_case(explorer::VAULT_EXTENSION)))
+        .map(PathBuf::from)
+}
+
 pub fn parse_sign_args(args: &[String]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut i = 0;
@@ -112,6 +124,10 @@ fn main() -> eframe::Result<()> {
         let msg = state.lang.get("common.data_unreadable").replace("{files}", &names.join(", "));
         state.status_msg = Some((msg, ui::theme::YELLOW));
     }
+    // Coffre ouvert par double-clic : ajouté et sélectionné (encore verrouillé).
+    if let Some(p) = parse_vault_arg(&cli_args).filter(|p| p.is_file()) {
+        ui::vault_panel::open_vault_file(&mut state, p);
+    }
     let initial_tab = if sign_files.is_empty() {
         app::Tab::Vault
     } else {
@@ -163,5 +179,9 @@ mod tests {
         let args: Vec<String> = ["--sign", "a.exe", "b.ps1", "--other"].iter().map(|s| s.to_string()).collect();
         assert_eq!(parse_sign_args(&args), vec![PathBuf::from("a.exe"), PathBuf::from("b.ps1")]);
         assert!(parse_sign_args(&[]).is_empty());
+        let v = |a: &[&str]| parse_vault_arg(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(v(&[r"C:\x\Pro.RSVC"]), Some(PathBuf::from(r"C:\x\Pro.RSVC")));
+        assert_eq!(v(&["--sign", "a.rsvc"]), None, "signer un fichier .rsvc n'ouvre pas le coffre");
+        assert_eq!(v(&["a.exe"]), None);
     }
 }
