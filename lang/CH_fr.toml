@@ -258,6 +258,10 @@ context_menu_register       = "Enregistrer 'Signer avec Rusty Seal'"
 context_menu_unregister     = "Désactiver"
 context_menu_note           = "Ajoute « Signer avec Rusty Seal » au clic droit sur un ou plusieurs fichiers ; plusieurs fichiers sélectionnés arrivent dans la même fenêtre. Windows 11 : sous « Afficher d'autres options ». Linux : Dolphin et Nautilus."
 context_menu_label = "Signer avec Rusty Seal"
+vault_files = "Fichiers de coffre (.rsvc)"
+vault_files_note = "Affiche les coffres avec leur propre icône dans l'explorateur et les ouvre dans Rusty Seal par double-clic. Une extension déjà utilisée par un autre programme n'est pas modifiée."
+vault_files_register = "Ouvrir les coffres avec Rusty Seal"
+vault_files_type = "Coffre de certificats Rusty Seal"
 
 
 [keys]

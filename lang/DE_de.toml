@@ -258,6 +258,10 @@ context_menu_register       = "'Mit Rusty Seal signieren' registrieren"
 context_menu_unregister     = "Deregistrieren"
 context_menu_note           = "Fügt „Mit Rusty Seal signieren“ beim Rechtsklick auf eine oder mehrere Dateien hinzu; mehrere ausgewählte Dateien landen im selben Fenster. Windows 11: unter „Weitere Optionen anzeigen“. Linux: Dolphin und Nautilus."
 context_menu_label = "Mit Rusty Seal signieren"
+vault_files = "Tresordateien (.rsvc)"
+vault_files_note = "Zeigt Tresore im Datei-Explorer mit eigenem Symbol an und öffnet sie per Doppelklick in Rusty Seal. Eine bereits von einem anderen Programm verwendete Erweiterung bleibt unverändert."
+vault_files_register = "Tresore mit Rusty Seal öffnen"
+vault_files_type = "Rusty-Seal-Zertifikatstresor"
 
 
 [keys]

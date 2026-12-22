@@ -258,6 +258,10 @@ context_menu_register       = "Registra 'Firma con Rusty Seal'"
 context_menu_unregister     = "Deregistra"
 context_menu_note           = "Aggiunge «Firma con Rusty Seal» al clic destro su uno o più file; più file selezionati arrivano nella stessa finestra. Windows 11: in «Mostra altre opzioni». Linux: Dolphin e Nautilus."
 context_menu_label = "Firma con Rusty Seal"
+vault_files = "File di cassaforte (.rsvc)"
+vault_files_note = "Mostra le casseforti con la propria icona in Esplora file e le apre in Rusty Seal con un doppio clic. Un'estensione già usata da un altro programma non viene modificata."
+vault_files_register = "Apri le casseforti con Rusty Seal"
+vault_files_type = "Cassaforte di certificati Rusty Seal"
 
 
 [keys]

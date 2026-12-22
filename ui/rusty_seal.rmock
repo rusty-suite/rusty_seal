@@ -1,0 +1,1604 @@
+format: 1
+name: "Rusty Seal"
+description: "File signing and certificate vaults"
+style:
+  name: "Rusty Suite"
+  colors:
+    window: "#0b1120"
+    panel: "#111827"
+    raised: "#1a2333"
+    border: "#263042"
+    text: "#f1f5f9"
+    text_muted: "#7f8ba0"
+    primary: "#f97316"
+    on_primary: "#ffffff"
+    accent: "#14b8a6"
+    success: "#22c55e"
+    warning: "#eab308"
+    danger: "#ef4444"
+  radius: 6.0
+  font_size: 14.0
+groups:
+  - name: "Screens"
+    color: "#60a5fa"
+  - name: "Dialogs"
+    color: "#fbbf24"
+pages:
+  - id: "vault"
+    title: "Vault"
+    width: 1200.0
+    height: 2178.0
+    notes: "From src/ui/vault_panel.rs (show): 43 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Seal"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 2096.0
+        items:
+          - "Vault"
+          - "Certificates"
+          - "Profiles"
+          - "Sign"
+          - "Verify"
+          - "Certificates"
+          - "Audit"
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Vault"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 2152.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "add_vault_btn"
+        kind: "button"
+        x: 244.0
+        y: 112.0
+        w: 110.0
+        h: 32.0
+        text: "+ Add vault"
+        variant: "secondary"
+      - id: "delete_about"
+        kind: "text"
+        x: 244.0
+        y: 152.0
+        w: 932.0
+        h: 20.0
+        text: "You are about to permanently delete \"{name}\"."
+        variant: "body"
+      - id: "delete_confirm_label"
+        kind: "text"
+        x: 244.0
+        y: 178.0
+        w: 932.0
+        h: 20.0
+        text: "To confirm deletion, type this code exactly:"
+        variant: "body"
+      - id: "text_field"
+        kind: "text_field"
+        x: 244.0
+        y: 204.0
+        w: 360.0
+        h: 32.0
+      - id: "cancel"
+        kind: "button"
+        x: 244.0
+        y: 244.0
+        w: 96.0
+        h: 32.0
+        text: "Cancel"
+        variant: "secondary"
+      - id: "table"
+        kind: "table"
+        x: 244.0
+        y: 284.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "name_label"
+        kind: "text"
+        x: 244.0
+        y: 442.0
+        w: 932.0
+        h: 20.0
+        text: "Name"
+        variant: "body"
+      - id: "text_field_2"
+        kind: "text_field"
+        x: 244.0
+        y: 468.0
+        w: 360.0
+        h: 32.0
+      - id: "cancel_2"
+        kind: "button"
+        x: 244.0
+        y: 508.0
+        w: 96.0
+        h: 32.0
+        text: "Cancel"
+        variant: "secondary"
+      - id: "table_2"
+        kind: "table"
+        x: 244.0
+        y: 548.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "name_label_2"
+        kind: "text"
+        x: 244.0
+        y: 706.0
+        w: 932.0
+        h: 20.0
+        text: "Name"
+        variant: "body"
+      - id: "text_field_3"
+        kind: "text_field"
+        x: 244.0
+        y: 732.0
+        w: 360.0
+        h: 32.0
+      - id: "location"
+        kind: "text"
+        x: 244.0
+        y: 772.0
+        w: 932.0
+        h: 20.0
+        text: "Vault location"
+        variant: "body"
+      - id: "create_new"
+        kind: "button"
+        x: 244.0
+        y: 798.0
+        w: 170.0
+        h: 32.0
+        text: "📄 Create new vault…"
+        variant: "secondary"
+      - id: "load_existing"
+        kind: "button"
+        x: 422.0
+        y: 798.0
+        w: 148.0
+        h: 32.0
+        text: "📁 Load existing…"
+        variant: "secondary"
+      - id: "cancel_3"
+        kind: "button"
+        x: 578.0
+        y: 798.0
+        w: 96.0
+        h: 32.0
+        text: "Cancel"
+        variant: "secondary"
+      - id: "table_3"
+        kind: "table"
+        x: 244.0
+        y: 838.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "password"
+        kind: "text"
+        x: 244.0
+        y: 996.0
+        w: 932.0
+        h: 20.0
+        text: "Password"
+        variant: "body"
+      - id: "keyfile"
+        kind: "text"
+        x: 244.0
+        y: 1022.0
+        w: 932.0
+        h: 20.0
+        text: "Key file (optional)"
+        variant: "body"
+      - id: "btn_unlock"
+        kind: "button"
+        x: 244.0
+        y: 1048.0
+        w: 96.0
+        h: 32.0
+        text: "Unlock"
+        variant: "secondary"
+      - id: "table_4"
+        kind: "table"
+        x: 244.0
+        y: 1088.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "name"
+        kind: "text"
+        x: 244.0
+        y: 1246.0
+        w: 932.0
+        h: 20.0
+        text: "Vault name"
+        variant: "body"
+      - id: "text_field_4"
+        kind: "text_field"
+        x: 244.0
+        y: 1272.0
+        w: 360.0
+        h: 32.0
+      - id: "password_2"
+        kind: "text"
+        x: 244.0
+        y: 1312.0
+        w: 932.0
+        h: 20.0
+        text: "Password"
+        variant: "body"
+      - id: "confirm_password"
+        kind: "text"
+        x: 244.0
+        y: 1338.0
+        w: 932.0
+        h: 20.0
+        text: "Confirm password"
+        variant: "body"
+      - id: "btn_create"
+        kind: "button"
+        x: 244.0
+        y: 1364.0
+        w: 118.0
+        h: 32.0
+        text: "Create vault"
+        variant: "secondary"
+      - id: "btn_open_existing"
+        kind: "button"
+        x: 370.0
+        y: 1364.0
+        w: 170.0
+        h: 32.0
+        text: "Open existing vault"
+        variant: "secondary"
+      - id: "table_5"
+        kind: "table"
+        x: 244.0
+        y: 1404.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "export_password"
+        kind: "text"
+        x: 244.0
+        y: 1562.0
+        w: 932.0
+        h: 20.0
+        text: "Export password"
+        variant: "body"
+      - id: "btn_export"
+        kind: "button"
+        x: 244.0
+        y: 1588.0
+        w: 118.0
+        h: 32.0
+        text: "Export vault"
+        variant: "secondary"
+      - id: "btn_import"
+        kind: "button"
+        x: 370.0
+        y: 1588.0
+        w: 118.0
+        h: 32.0
+        text: "Import vault"
+        variant: "secondary"
+      - id: "cert_count"
+        kind: "text"
+        x: 244.0
+        y: 1628.0
+        w: 932.0
+        h: 20.0
+        text: "📄 {n} certificate(s)"
+        variant: "body"
+      - id: "manage"
+        kind: "button"
+        x: 244.0
+        y: 1654.0
+        w: 96.0
+        h: 32.0
+        text: "Manage →"
+        variant: "secondary"
+      - id: "profile_count"
+        kind: "text"
+        x: 244.0
+        y: 1694.0
+        w: 932.0
+        h: 20.0
+        text: "📁 {n} profile(s)"
+        variant: "body"
+      - id: "manage_2"
+        kind: "button"
+        x: 244.0
+        y: 1720.0
+        w: 96.0
+        h: 32.0
+        text: "Manage →"
+        variant: "secondary"
+      - id: "add_certificate"
+        kind: "button"
+        x: 348.0
+        y: 1720.0
+        w: 170.0
+        h: 32.0
+        text: "+ Add a certificate"
+        variant: "secondary"
+      - id: "table_6"
+        kind: "table"
+        x: 244.0
+        y: 1760.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "auto_lock_min"
+        kind: "text"
+        x: 244.0
+        y: 1918.0
+        w: 932.0
+        h: 20.0
+        text: "Auto-lock after (minutes, 0=off)"
+        variant: "body"
+      - id: "table_7"
+        kind: "table"
+        x: 244.0
+        y: 1944.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "old_password"
+        kind: "text"
+        x: 244.0
+        y: 2102.0
+        w: 932.0
+        h: 20.0
+        text: "Current password"
+        variant: "body"
+  - id: "certificates"
+    title: "Certificates"
+    width: 1200.0
+    height: 1218.0
+    notes: "From src/ui/cert_panel.rs (show): 26 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Seal"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 1136.0
+        items:
+          - "Vault"
+          - "Certificates"
+          - "Profiles"
+          - "Sign"
+          - "Verify"
+          - "Certificates"
+          - "Audit"
+        value: 1.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Certificates"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 1192.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "text_field"
+        kind: "text_field"
+        x: 244.0
+        y: 112.0
+        w: 360.0
+        h: 32.0
+      - id: "table"
+        kind: "table"
+        x: 244.0
+        y: 152.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "export_pem"
+        kind: "button"
+        x: 244.0
+        y: 310.0
+        w: 103.0
+        h: 32.0
+        text: "Export PEM"
+        variant: "secondary"
+      - id: "export_der"
+        kind: "button"
+        x: 355.0
+        y: 310.0
+        w: 103.0
+        h: 32.0
+        text: "Export DER"
+        variant: "secondary"
+      - id: "table_2"
+        kind: "table"
+        x: 244.0
+        y: 350.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "alias"
+        kind: "text"
+        x: 244.0
+        y: 508.0
+        w: 932.0
+        h: 20.0
+        text: "Alias"
+        variant: "body"
+      - id: "text_field_2"
+        kind: "text_field"
+        x: 244.0
+        y: 534.0
+        w: 360.0
+        h: 32.0
+      - id: "cn"
+        kind: "text"
+        x: 244.0
+        y: 574.0
+        w: 932.0
+        h: 20.0
+        text: "Common Name (CN)"
+        variant: "body"
+      - id: "text_field_3"
+        kind: "text_field"
+        x: 244.0
+        y: 600.0
+        w: 360.0
+        h: 32.0
+      - id: "org"
+        kind: "text"
+        x: 244.0
+        y: 640.0
+        w: 932.0
+        h: 20.0
+        text: "Organisation"
+        variant: "body"
+      - id: "text_field_4"
+        kind: "text_field"
+        x: 244.0
+        y: 666.0
+        w: 360.0
+        h: 32.0
+      - id: "country"
+        kind: "text"
+        x: 244.0
+        y: 706.0
+        w: 932.0
+        h: 20.0
+        text: "Country (2-letter)"
+        variant: "body"
+      - id: "text_field_5"
+        kind: "text_field"
+        x: 244.0
+        y: 732.0
+        w: 360.0
+        h: 32.0
+      - id: "email"
+        kind: "text"
+        x: 244.0
+        y: 772.0
+        w: 932.0
+        h: 20.0
+        text: "Email (optional)"
+        variant: "body"
+      - id: "text_field_6"
+        kind: "text_field"
+        x: 244.0
+        y: 798.0
+        w: 360.0
+        h: 32.0
+      - id: "text_field_7"
+        kind: "text_field"
+        x: 244.0
+        y: 838.0
+        w: 360.0
+        h: 32.0
+      - id: "issued"
+        kind: "text"
+        x: 244.0
+        y: 878.0
+        w: 932.0
+        h: 20.0
+        text: "Issue date"
+        variant: "body"
+      - id: "expiry_date"
+        kind: "text"
+        x: 244.0
+        y: 904.0
+        w: 932.0
+        h: 20.0
+        text: "Expiry date"
+        variant: "body"
+      - id: "valid_days"
+        kind: "text"
+        x: 244.0
+        y: 930.0
+        w: 932.0
+        h: 20.0
+        text: "Valid for (days)"
+        variant: "body"
+      - id: "algorithm"
+        kind: "text"
+        x: 244.0
+        y: 956.0
+        w: 932.0
+        h: 20.0
+        text: "Algorithm"
+        variant: "body"
+      - id: "select"
+        kind: "select"
+        x: 244.0
+        y: 982.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "btn_create"
+        kind: "button"
+        x: 244.0
+        y: 1022.0
+        w: 163.0
+        h: 32.0
+        text: "Create certificate"
+        variant: "secondary"
+      - id: "import_alias"
+        kind: "text"
+        x: 244.0
+        y: 1062.0
+        w: 932.0
+        h: 20.0
+        text: "Alias for imported cert"
+        variant: "body"
+      - id: "text_field_8"
+        kind: "text_field"
+        x: 244.0
+        y: 1088.0
+        w: 360.0
+        h: 32.0
+      - id: "import_pem_btn"
+        kind: "button"
+        x: 244.0
+        y: 1128.0
+        w: 103.0
+        h: 32.0
+        text: "Import PEM"
+        variant: "secondary"
+      - id: "import_der_btn"
+        kind: "button"
+        x: 355.0
+        y: 1128.0
+        w: 103.0
+        h: 32.0
+        text: "Import DER"
+        variant: "secondary"
+  - id: "profiles"
+    title: "Profiles"
+    width: 1200.0
+    height: 1220.0
+    notes: "From src/ui/profile_panel.rs (show): 28 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Seal"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 1138.0
+        items:
+          - "Vault"
+          - "Certificates"
+          - "Profiles"
+          - "Sign"
+          - "Verify"
+          - "Certificates"
+          - "Audit"
+        value: 2.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Profiles"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 1194.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "open_software"
+        kind: "button"
+        x: 244.0
+        y: 112.0
+        w: 110.0
+        h: 32.0
+        text: "Open {name}"
+        variant: "secondary"
+      - id: "btn_keep_public"
+        kind: "button"
+        x: 362.0
+        y: 112.0
+        w: 268.0
+        h: 32.0
+        text: "Keep the public key in the vault"
+        variant: "secondary"
+      - id: "btn_use_renewal"
+        kind: "button"
+        x: 638.0
+        y: 112.0
+        w: 200.0
+        h: 32.0
+        text: "Use the new certificate"
+        variant: "secondary"
+      - id: "btn_check"
+        kind: "button"
+        x: 847.0
+        y: 112.0
+        w: 96.0
+        h: 32.0
+        text: "Check"
+        variant: "secondary"
+      - id: "btn_edit"
+        kind: "button"
+        x: 951.0
+        y: 112.0
+        w: 96.0
+        h: 32.0
+        text: "Edit"
+        variant: "secondary"
+      - id: "btn_change_cert"
+        kind: "button"
+        x: 244.0
+        y: 152.0
+        w: 163.0
+        h: 32.0
+        text: "Change certificate"
+        variant: "secondary"
+      - id: "new"
+        kind: "button"
+        x: 415.0
+        y: 152.0
+        w: 126.0
+        h: 32.0
+        text: "+ New profile"
+        variant: "secondary"
+      - id: "table"
+        kind: "table"
+        x: 244.0
+        y: 192.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "name"
+        kind: "text"
+        x: 244.0
+        y: 350.0
+        w: 932.0
+        h: 20.0
+        text: "Profile name"
+        variant: "body"
+      - id: "text_field"
+        kind: "text_field"
+        x: 244.0
+        y: 376.0
+        w: 360.0
+        h: 32.0
+      - id: "cert_alias"
+        kind: "text"
+        x: 244.0
+        y: 416.0
+        w: 932.0
+        h: 20.0
+        text: "Certificate alias"
+        variant: "body"
+      - id: "select"
+        kind: "select"
+        x: 244.0
+        y: 442.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "select_2"
+        kind: "select"
+        x: 244.0
+        y: 482.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "table_2"
+        kind: "table"
+        x: 244.0
+        y: 522.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "version"
+        kind: "text"
+        x: 244.0
+        y: 680.0
+        w: 932.0
+        h: 20.0
+        text: "Version"
+        variant: "body"
+      - id: "text_field_2"
+        kind: "text_field"
+        x: 244.0
+        y: 706.0
+        w: 360.0
+        h: 32.0
+      - id: "author"
+        kind: "text"
+        x: 244.0
+        y: 746.0
+        w: 932.0
+        h: 20.0
+        text: "Author"
+        variant: "body"
+      - id: "text_field_3"
+        kind: "text_field"
+        x: 244.0
+        y: 772.0
+        w: 360.0
+        h: 32.0
+      - id: "description"
+        kind: "text"
+        x: 244.0
+        y: 812.0
+        w: 932.0
+        h: 20.0
+        text: "Description"
+        variant: "body"
+      - id: "text_field_4"
+        kind: "text_field"
+        x: 244.0
+        y: 838.0
+        w: 360.0
+        h: 32.0
+      - id: "build_date"
+        kind: "text"
+        x: 244.0
+        y: 878.0
+        w: 932.0
+        h: 20.0
+        text: "Build date"
+        variant: "body"
+      - id: "text_field_5"
+        kind: "text_field"
+        x: 244.0
+        y: 904.0
+        w: 360.0
+        h: 32.0
+      - id: "source_url"
+        kind: "text"
+        x: 244.0
+        y: 944.0
+        w: 932.0
+        h: 20.0
+        text: "Source URL"
+        variant: "body"
+      - id: "text_field_6"
+        kind: "text_field"
+        x: 244.0
+        y: 970.0
+        w: 360.0
+        h: 32.0
+      - id: "text_field_7"
+        kind: "text_field"
+        x: 244.0
+        y: 1010.0
+        w: 360.0
+        h: 32.0
+      - id: "text_field_8"
+        kind: "text_field"
+        x: 244.0
+        y: 1050.0
+        w: 360.0
+        h: 32.0
+      - id: "text_field_9"
+        kind: "text_field"
+        x: 244.0
+        y: 1090.0
+        w: 360.0
+        h: 32.0
+      - id: "btn_save"
+        kind: "button"
+        x: 244.0
+        y: 1130.0
+        w: 118.0
+        h: 32.0
+        text: "Save profile"
+        variant: "secondary"
+  - id: "sign"
+    title: "Sign"
+    width: 1200.0
+    height: 1165.0
+    notes: "From src/ui/sign_panel.rs (show): 27 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Seal"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 1083.0
+        items:
+          - "Vault"
+          - "Certificates"
+          - "Profiles"
+          - "Sign"
+          - "Verify"
+          - "Certificates"
+          - "Audit"
+        value: 3.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Sign"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 1139.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 68.0
+      - id: "btn_add"
+        kind: "button"
+        x: 260.0
+        y: 128.0
+        w: 170.0
+        h: 32.0
+        text: "+ Add a signing key"
+        variant: "secondary"
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 184.0
+        w: 932.0
+        h: 927.0
+      - id: "profile"
+        kind: "toggle"
+        x: 260.0
+        y: 200.0
+        w: 900.0
+        h: 28.0
+        text: "Key"
+      - id: "select"
+        kind: "select"
+        x: 260.0
+        y: 234.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "open_software"
+        kind: "button"
+        x: 260.0
+        y: 274.0
+        w: 110.0
+        h: 32.0
+        text: "Open {name}"
+        variant: "secondary"
+      - id: "pin_note"
+        kind: "text"
+        x: 260.0
+        y: 314.0
+        w: 900.0
+        h: 17.0
+        text: "If the key is PIN-protected, Windows or the token driver asks for it when signing."
+        variant: "caption"
+      - id: "btn_check"
+        kind: "button"
+        x: 260.0
+        y: 337.0
+        w: 96.0
+        h: 32.0
+        text: "Check"
+        variant: "secondary"
+      - id: "profile_2"
+        kind: "text"
+        x: 260.0
+        y: 377.0
+        w: 900.0
+        h: 20.0
+        text: "Profile"
+        variant: "body"
+      - id: "select_2"
+        kind: "select"
+        x: 260.0
+        y: 403.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "certificate"
+        kind: "text"
+        x: 260.0
+        y: 443.0
+        w: 900.0
+        h: 20.0
+        text: "Certificate"
+        variant: "body"
+      - id: "select_3"
+        kind: "select"
+        x: 260.0
+        y: 469.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "table"
+        kind: "table"
+        x: 260.0
+        y: 509.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "version"
+        kind: "text"
+        x: 260.0
+        y: 667.0
+        w: 900.0
+        h: 20.0
+        text: "Version"
+        variant: "body"
+      - id: "text_field"
+        kind: "text_field"
+        x: 260.0
+        y: 693.0
+        w: 360.0
+        h: 32.0
+      - id: "author"
+        kind: "text"
+        x: 260.0
+        y: 733.0
+        w: 900.0
+        h: 20.0
+        text: "Author"
+        variant: "body"
+      - id: "text_field_2"
+        kind: "text_field"
+        x: 260.0
+        y: 759.0
+        w: 360.0
+        h: 32.0
+      - id: "description"
+        kind: "text"
+        x: 260.0
+        y: 799.0
+        w: 900.0
+        h: 20.0
+        text: "Description"
+        variant: "body"
+      - id: "text_field_3"
+        kind: "text_field"
+        x: 260.0
+        y: 825.0
+        w: 360.0
+        h: 32.0
+      - id: "build_date"
+        kind: "text"
+        x: 260.0
+        y: 865.0
+        w: 900.0
+        h: 20.0
+        text: "Build date"
+        variant: "body"
+      - id: "text_field_4"
+        kind: "text_field"
+        x: 260.0
+        y: 891.0
+        w: 360.0
+        h: 32.0
+      - id: "source_url"
+        kind: "text"
+        x: 260.0
+        y: 931.0
+        w: 900.0
+        h: 20.0
+        text: "Source URL"
+        variant: "body"
+      - id: "text_field_5"
+        kind: "text_field"
+        x: 260.0
+        y: 957.0
+        w: 360.0
+        h: 32.0
+      - id: "text_field_6"
+        kind: "text_field"
+        x: 260.0
+        y: 997.0
+        w: 360.0
+        h: 32.0
+      - id: "compat_action_choose_cert"
+        kind: "button"
+        x: 260.0
+        y: 1037.0
+        w: 223.0
+        h: 32.0
+        text: "Choose another certificate"
+        variant: "secondary"
+      - id: "compat_profile_skip"
+        kind: "button"
+        x: 491.0
+        y: 1037.0
+        w: 96.0
+        h: 32.0
+        text: "Not now"
+        variant: "secondary"
+      - id: "progress"
+        kind: "progress"
+        x: 260.0
+        y: 1077.0
+        w: 360.0
+        h: 12.0
+        value: 0.4
+  - id: "verify"
+    title: "Verify"
+    width: 1200.0
+    height: 1162.0
+    notes: "From src/ui/verify_panel.rs (show): 8 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Seal"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 1080.0
+        items:
+          - "Vault"
+          - "Certificates"
+          - "Profiles"
+          - "Sign"
+          - "Verify"
+          - "Certificates"
+          - "Audit"
+        value: 4.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Verify"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 1136.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "table"
+        kind: "table"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "binary"
+        kind: "text"
+        x: 244.0
+        y: 270.0
+        w: 932.0
+        h: 20.0
+        text: "Binary file"
+        variant: "body"
+      - id: "sig_file"
+        kind: "text"
+        x: 244.0
+        y: 296.0
+        w: 932.0
+        h: 20.0
+        text: "Signature file (.sig)"
+        variant: "body"
+      - id: "table_2"
+        kind: "table"
+        x: 244.0
+        y: 322.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "table_3"
+        kind: "table"
+        x: 244.0
+        y: 480.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "table_4"
+        kind: "table"
+        x: 244.0
+        y: 638.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "table_5"
+        kind: "table"
+        x: 244.0
+        y: 796.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "table_6"
+        kind: "table"
+        x: 244.0
+        y: 954.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+  - id: "certificates_2"
+    title: "Certificates"
+    width: 1200.0
+    height: 791.0
+    notes: "From src/ui/viewer_panel.rs (show): 15 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Seal"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 709.0
+        items:
+          - "Vault"
+          - "Certificates"
+          - "Profiles"
+          - "Sign"
+          - "Verify"
+          - "Certificates"
+          - "Audit"
+        value: 5.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Certificates"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 765.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "title"
+        kind: "heading"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 28.0
+        text: "Certificate viewer"
+      - id: "intro"
+        kind: "text"
+        x: 244.0
+        y: 146.0
+        w: 932.0
+        h: 17.0
+        text: "Choose or drop one or more files here: signed programs and scripts, .sig signatures, certificate files (.cer, .crt, .pem, .der)."
+        variant: "caption"
+      - id: "choose"
+        kind: "button"
+        x: 244.0
+        y: 169.0
+        w: 140.0
+        h: 32.0
+        text: "Choose files..."
+        variant: "primary"
+      - id: "reload"
+        kind: "button"
+        x: 392.0
+        y: 169.0
+        w: 103.0
+        h: 32.0
+        text: "Read again"
+        variant: "secondary"
+      - id: "empty"
+        kind: "banner"
+        x: 244.0
+        y: 209.0
+        w: 932.0
+        h: 48.0
+        text: "No file chosen"
+        variant: "info"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 265.0
+        w: 932.0
+        h: 472.0
+      - id: "cert_file"
+        kind: "text"
+        x: 260.0
+        y: 281.0
+        w: 900.0
+        h: 17.0
+        text: "Certificate file: {n} certificate(s)"
+        variant: "caption"
+      - id: "table"
+        kind: "table"
+        x: 260.0
+        y: 304.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "full_names"
+        kind: "text"
+        x: 260.0
+        y: 462.0
+        w: 900.0
+        h: 17.0
+        text: "Full names"
+        variant: "caption"
+      - id: "no_timestamp"
+        kind: "text"
+        x: 260.0
+        y: 485.0
+        w: 900.0
+        h: 17.0
+        text: "No timestamp: the signature will no longer hold once the certificate expires."
+        variant: "caption"
+      - id: "sig_valid"
+        kind: "banner"
+        x: 260.0
+        y: 508.0
+        w: 900.0
+        h: 48.0
+        text: "Valid Rusty Seal signature (.sig)"
+        variant: "success"
+      - id: "sig_invalid"
+        kind: "banner"
+        x: 260.0
+        y: 564.0
+        w: 900.0
+        h: 48.0
+        text: "Invalid Rusty Seal signature (.sig)"
+        variant: "error"
+      - id: "signed_at"
+        kind: "text"
+        x: 260.0
+        y: 620.0
+        w: 900.0
+        h: 17.0
+        text: "Signed on {date}"
+        variant: "caption"
+      - id: "nothing"
+        kind: "text"
+        x: 260.0
+        y: 643.0
+        w: 900.0
+        h: 20.0
+        text: "No certificate or signature in this file."
+        variant: "body"
+      - id: "error"
+        kind: "banner"
+        x: 260.0
+        y: 669.0
+        w: 900.0
+        h: 48.0
+        text: "Unreadable file"
+        variant: "error"
+  - id: "audit"
+    title: "Audit"
+    width: 1200.0
+    height: 720.0
+    notes: "From src/ui/audit_panel.rs (show): 4 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Seal"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 638.0
+        items:
+          - "Vault"
+          - "Certificates"
+          - "Profiles"
+          - "Sign"
+          - "Verify"
+          - "Certificates"
+          - "Audit"
+        value: 6.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Audit"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 694.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "text_field"
+        kind: "text_field"
+        x: 244.0
+        y: 112.0
+        w: 360.0
+        h: 32.0
+      - id: "export_json"
+        kind: "button"
+        x: 244.0
+        y: 152.0
+        w: 110.0
+        h: 32.0
+        text: "Export JSON"
+        variant: "secondary"
+      - id: "export_csv"
+        kind: "button"
+        x: 362.0
+        y: 152.0
+        w: 103.0
+        h: 32.0
+        text: "Export CSV"
+        variant: "secondary"
+      - id: "table"
+        kind: "table"
+        x: 244.0
+        y: 192.0
+        w: 932.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+  - id: "dialog_common_confirm"
+    title: "Dialog: Confirm"
+    width: 520.0
+    height: 240.0
+    notes: "Dialog window (rusty_ui::dialog)."
+    group: "Dialogs"
+    elements:
+      - id: "dialog"
+        kind: "dialog"
+        x: 0.0
+        y: 0.0
+        w: 520.0
+        h: 240.0
+        text: "Confirm"
+        items:
+          - "OK"
+      - id: "no"
+        kind: "button"
+        x: 24.0
+        y: 64.0
+        w: 96.0
+        h: 32.0
+        text: "No"
+        variant: "secondary"
+  - id: "dialog_key_form"
+    title: "Dialog: Key form"
+    width: 520.0
+    height: 642.0
+    notes: "Dialog window (rusty_ui::dialog)."
+    group: "Dialogs"
+    elements:
+      - id: "dialog"
+        kind: "dialog"
+        x: 0.0
+        y: 0.0
+        w: 520.0
+        h: 642.0
+        text: "Key form"
+        items:
+          - "OK"
+      - id: "table"
+        kind: "table"
+        x: 24.0
+        y: 64.0
+        w: 472.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "name"
+        kind: "text"
+        x: 24.0
+        y: 222.0
+        w: 472.0
+        h: 20.0
+        text: "Name"
+        variant: "body"
+      - id: "text_field"
+        kind: "text_field"
+        x: 24.0
+        y: 248.0
+        w: 360.0
+        h: 32.0
+      - id: "source"
+        kind: "text"
+        x: 24.0
+        y: 288.0
+        w: 472.0
+        h: 20.0
+        text: "Key location"
+        variant: "body"
+      - id: "certificate"
+        kind: "text"
+        x: 24.0
+        y: 314.0
+        w: 472.0
+        h: 20.0
+        text: "Certificate"
+        variant: "body"
+      - id: "select"
+        kind: "select"
+        x: 24.0
+        y: 340.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "pfx_file"
+        kind: "text"
+        x: 24.0
+        y: 380.0
+        w: 472.0
+        h: 20.0
+        text: "PFX / P12 file"
+        variant: "body"
+      - id: "text_field_2"
+        kind: "text_field"
+        x: 24.0
+        y: 406.0
+        w: 360.0
+        h: 32.0
+      - id: "password"
+        kind: "text"
+        x: 24.0
+        y: 446.0
+        w: 472.0
+        h: 20.0
+        text: "Password / PIN"
+        variant: "body"
+      - id: "timestamp"
+        kind: "text"
+        x: 24.0
+        y: 472.0
+        w: 472.0
+        h: 20.0
+        text: "Timestamp"
+        variant: "body"
+      - id: "text_field_3"
+        kind: "text_field"
+        x: 24.0
+        y: 498.0
+        w: 360.0
+        h: 32.0
+      - id: "btn_test"
+        kind: "button"
+        x: 24.0
+        y: 538.0
+        w: 118.0
+        h: 32.0
+        text: "Test the key"
+        variant: "secondary"
+      - id: "cancel"
+        kind: "button"
+        x: 150.0
+        y: 538.0
+        w: 96.0
+        h: 32.0
+        text: "Cancel"
+        variant: "secondary"

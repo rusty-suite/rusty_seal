@@ -260,6 +260,10 @@ context_menu_register = "Register 'Sign with Rusty Seal'"
 context_menu_unregister = "Unregister"
 context_menu_note = "Adds “Sign with Rusty Seal” when you right-click one or more files; several selected files open in the same window. Windows 11: under “Show more options”. Linux: Dolphin and Nautilus."
 context_menu_label = "Sign with Rusty Seal"
+vault_files = "Vault files (.rsvc)"
+vault_files_note = "Shows vault files with their own icon in the file explorer and opens them in Rusty Seal with a double-click. An extension already used by another program is left untouched."
+vault_files_register = "Open vaults with Rusty Seal"
+vault_files_type = "Rusty Seal certificate vault"
 
 
 [keys]

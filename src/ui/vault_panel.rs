@@ -286,6 +286,13 @@ fn vault_display_name(input: &str, path: &std::path::Path) -> String {
     }
 }
 
+/// Coffre ouvert depuis l'explorateur (double-clic sur un `.rsvc`) : ajouté à la liste
+/// s'il n'y est pas, puis sélectionné. Il reste verrouillé : le mot de passe est demandé.
+pub fn open_vault_file(state: &mut AppState, path: std::path::PathBuf) {
+    let name = vault_display_name("", &path);
+    add_and_switch(state, name, path);
+}
+
 fn add_and_switch(state: &mut AppState, name: String, path: std::path::PathBuf) {
     // Avoid duplicates by path
     let already = state.vault_registry.iter().position(|r| r.path == path);
