@@ -118,6 +118,45 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             });
         });
     }
+
+    ui.add_space(8.0);
+
+    // ── Coffres .rsvc : icône de document et ouverture par double-clic ──────
+    ui.group(|ui| {
+        ui.label(RichText::new(lang.get("settings.vault_files")).strong());
+        ui.add_space(4.0);
+        ui.label(RichText::new(lang.get("settings.vault_files_note")).weak().small());
+        ui.add_space(6.0);
+
+        let registered = crate::explorer::vault_file_type(&lang).is_registered();
+        let (status_key, status_color) = if registered {
+            ("settings.context_menu_registered", theme::GREEN)
+        } else {
+            ("settings.context_menu_not_registered", theme::GRAY)
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(lang.get("settings.context_menu_status")).weak());
+            ui.label(RichText::new(lang.get(status_key)).color(status_color).strong());
+        });
+
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button(lang.get("settings.vault_files_register")).clicked() {
+                state.status_msg = Some(match crate::explorer::set_vault_files(&lang, true) {
+                    Ok(()) => (lang.get("settings.context_menu_registered").to_string(), theme::GREEN),
+                    Err(e) => (e.to_string(), theme::RED),
+                });
+            }
+            if registered && ui.button(
+                RichText::new(lang.get("settings.context_menu_unregister")).color(theme::YELLOW)
+            ).clicked() {
+                state.status_msg = Some(match crate::explorer::set_vault_files(&lang, false) {
+                    Ok(()) => (lang.get("settings.context_menu_not_registered").to_string(), theme::GRAY),
+                    Err(e) => (e.to_string(), theme::RED),
+                });
+            }
+        });
+    });
 }
 
 /// Entrée « Signer avec Rusty Seal » du clic droit, sur tous les fichiers. La clé

@@ -8,6 +8,13 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Coffres `.rsvc` dans l'explorateur : icône de document propre (bouclier ambré sur feuille sombre) et ouverture par double-clic, le coffre étant ajouté à la liste et sélectionné (toujours verrouillé). Réglage « Ouvrir les coffres avec Rusty Seal » dans les Paramètres ; une extension déjà réclamée par un autre programme n'est jamais prise.
+
+### Modifié
+- Kit Rusty Suite v0.30.0.
+- Suisse allemand : « ß » remplacé par « ss » dans les textes restants.
+
 ## [0.10.5] - 2026-12-14
 
 ### Modifié

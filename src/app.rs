@@ -510,7 +510,10 @@ impl RustySealApp {
         theme::apply(&cc.egui_ctx);
         // Clic droit déjà inscrit : chemin du programme et libellé remis à jour.
         let tr = state.lang.clone();
-        std::thread::spawn(move || crate::ui::settings_panel::refresh_context_menu(&tr));
+        std::thread::spawn(move || {
+            crate::ui::settings_panel::refresh_context_menu(&tr);
+            crate::explorer::refresh(&tr);
+        });
         let mut logo = Logo::new(LogoAnim::Encrypt);
         logo.play_launch(0.0);
         let mut app = Self {
@@ -633,8 +636,15 @@ impl RustySealApp {
                 }
             }
         }
-        // Clic droit « Signer » sur d'autres fichiers pendant que la fenêtre est ouverte.
+        // Clic droit « Signer » sur d'autres fichiers pendant que la fenêtre est ouverte,
+        // ou double-clic sur un coffre `.rsvc`.
         for args in self.args_rx.try_iter().collect::<Vec<_>>() {
+            if let Some(p) = crate::parse_vault_arg(&args).filter(|p| p.is_file()) {
+                crate::ui::vault_panel::open_vault_file(&mut self.state, p);
+                self.current_tab = Tab::Vault;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                continue;
+            }
             let files = crate::parse_sign_args(&args);
             if !files.is_empty() {
                 for f in files {

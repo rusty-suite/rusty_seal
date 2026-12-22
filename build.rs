@@ -15,8 +15,13 @@ fn main() {
         }
         let mut file = std::fs::File::create(ico_path).expect("création de icon.ico");
         icon_dir.write(&mut file).expect("écriture de icon.ico");
+        // Ressource 2 : icône des coffres `.rsvc` (feuille sombre + bouclier), utilisée par
+        // l'explorateur pour ces fichiers ; générée par l'outil icon_render du kit.
+        let doc_icon = "assets/doc/doc-rsvc.ico";
+        println!("cargo:rerun-if-changed={doc_icon}");
         winresource::WindowsResource::new()
             .set_icon(ico_path)
+            .set_icon_with_id(doc_icon, "2")
             .compile()
             .expect("ressources Windows");
     }
